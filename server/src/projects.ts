@@ -119,14 +119,71 @@ function projectFolder(name: unknown) {
   return resolveEntry(root, name)
 }
 
+type Template = {id: string, name: string | null, files: {path:string, content:string}[]}
+const templateFolder = path.join(root, '.templates')
+const templateId = (id: string) => Object.hasOwn(templates, id) || /^custom-[a-f0-9-]{36}$/.test(id)
+
+function templateData(id: string, data: unknown): Template {
+  check(data && typeof data === 'object', 'Некорректный шаблон')
+  const {name, files} = data as Template
+  check((name === null && Object.hasOwn(templates,id)) || (typeof name === 'string' && name.trim() && name.length <= 120), 'Некорректное название шаблона')
+  check(Array.isArray(files) && files.length > 0 && files.length <= 100, 'Некорректный шаблон')
+  const paths = new Set<string>()
+  for (const file of files) {
+    check(file && typeof file.content === 'string', 'Некорректный шаблон')
+    validate(file.path)
+    const key = file.path.toLowerCase()
+    check(![...paths].some(existing => key === existing || key.startsWith(existing + '/') || existing.startsWith(key + '/')), 'Такое имя уже занято')
+    paths.add(key)
+  }
+  check(files.some(file => file.path === 'main.tex'), 'Главный файл не найден')
+  return {id, name: name?.trim() ?? null, files: files.map(({path,content}) => ({path,content}))}
+}
+
+function templateDirectory() {
+  const stat = fs.lstatSync(templateFolder, {throwIfNoEntry:false})
+  check(!stat || stat.isDirectory(), 'Недопустимый тип файла')
+  return stat
+}
+
+function getTemplate(id: string): Template {
+  check(typeof id === 'string' && templateId(id), 'Неизвестный шаблон')
+  if (templateDirectory()) {
+    const file = resolveEntry(templateFolder, id + '.json')
+    if (fs.existsSync(file)) return templateData(id, JSON.parse(fs.readFileSync(file, 'utf8')))
+  }
+  check(Object.hasOwn(templates,id), 'Неизвестный шаблон')
+  const files = [{path:'main.tex', content:templates[id as keyof typeof templates]}]
+  if (id === 'russian') files.push({path:'references.bib',content:bibliography})
+  return {id,name:null,files}
+}
+
+export function listTemplates() {
+  const ids = Object.keys(templates)
+  if (templateDirectory()) {
+    for (const entry of fs.readdirSync(templateFolder, {withFileTypes:true})) {
+      const id = entry.name.slice(0,-5)
+      if (entry.isFile() && entry.name.endsWith('.json') && id.startsWith('custom-') && templateId(id)) ids.push(id)
+    }
+  }
+  return ids.map(getTemplate)
+}
+
+export function saveTemplate(data: unknown, id?: string) {
+  if (id !== undefined) getTemplate(id)
+  const saved = templateData(id ?? 'custom-' + randomUUID(), data)
+  templateDirectory()
+  writeFile(resolveEntry(templateFolder, saved.id + '.json'), JSON.stringify(saved))
+  return saved
+}
+
 export function create(name: string, template: string = 'blank') {
   const folder = projectFolder(name)
-  check(typeof template === 'string' && Object.hasOwn(templates, template), 'Неизвестный шаблон')
+  const source = getTemplate(template)
   unused(folder)
   fs.mkdirSync(folder)
   try {
-    writeFile(path.join(folder, 'main.tex'), templates[template as keyof typeof templates])
-    if (template === 'russian') writeFile(path.join(folder, 'references.bib'), bibliography)
+    for (const file of source.files) writeFile(path.join(folder, file.path), file.content)
     writeFile(path.join(folder, metadata), JSON.stringify(defaults))
     return project(encode(name))
   } catch (error) {

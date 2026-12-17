@@ -8,6 +8,7 @@ export const initialLanguage = (): Language => {
 export const LanguageContext = createContext<Language>('en')
 export const ru: Record<string, string> = {
   'Blank': 'Пустой', 'Start with a minimal LaTeX document.': 'Минимальный документ LaTeX.',
+  'Edit template': 'Редактировать шаблон', 'New template': 'Новый шаблон', 'Template name': 'Название шаблона', 'Template file': 'Файл шаблона', 'Remove file': 'Удалить файл',
   'Article': 'Статья', 'Academic papers and short documents.': 'Научные статьи и короткие документы.',
   'Report': 'Отчёт', 'Chapters, sections and longer documents.': 'Главы, разделы и объёмные документы.',
   'Presentation': 'Презентация', 'Slide decks with Beamer.': 'Слайды с помощью Beamer.',
@@ -48,6 +49,7 @@ const enErrors: Record<string, string> = {
   'Некорректные настройки': 'Invalid settings', 'Проект не найден': 'Project not found', 'Повреждены настройки проекта': 'Project settings are corrupted',
   'Ошибка чтения проекта': 'Unable to read project', 'Такое имя уже занято': 'That name is already in use', 'Недопустимое имя проекта': 'Invalid project name',
   'Неизвестный шаблон': 'Unknown template', 'Главный файл не найден': 'Main file not found', 'Запрос с другого сайта запрещён': 'Cross-site request denied',
+  'Некорректный шаблон': 'Invalid template', 'Некорректное название шаблона': 'Invalid template name',
   'Маршрут не найден': 'Route not found', 'Файл не найден': 'File not found', 'Файл слишком большой': 'File is too large',
   'Неизвестная кодировка файла': 'Unsupported file encoding',
   'Не удалось выполнить операцию': 'Unable to complete operation', 'Сборка уже выполняется': 'Compilation is already running',

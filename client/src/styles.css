@@ -149,3 +149,9 @@ input[type=checkbox]{accent-color:var(--accent)}
 .preview-column .pdf-pane{height:auto;flex:1}
 :root[data-theme=dark] .brand-icon,:root[data-theme=dark] .primary{background:#4658b5}
 @media(max-width:640px){.brand>div:last-child,.header-divider{display:none}.brand-icon{width:30px;height:30px}.topbar{padding:0 8px;gap:6px}.project-switch{min-width:0;max-width:120px}.workspace{flex-direction:column;overflow:auto}.sidebar{width:100%!important;max-width:none;min-height:110px;max-height:180px}.sidebar.collapsed{min-height:32px;max-height:32px}.sidebar .sidebar-bottom,.workspace>.resizer{display:none}.editor-column,.preview-column{flex:none!important;height:70vh}.file-toolbar{height:34px}.settings-popover{right:8px}}
+.template-editor-modal{width:min(900px,100%)}
+.template-file-controls{display:flex;gap:8px;align-items:center;margin-top:12px}
+.template-file-controls input,.template-file-controls select{flex:1;min-width:0}
+.template-file-controls button{flex-shrink:0}
+.template-source{height:clamp(155px,45vh,500px);border:1px solid var(--border);border-radius:7px;overflow:hidden;margin-top:8px}
+.template strong{overflow-wrap:anywhere;max-width:100%}

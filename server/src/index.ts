@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { pipeline } from 'node:stream/promises'
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib'
 import { fileURLToPath } from 'node:url'
-import { check, create, HttpError, listProjects, project, resolveEntry, root, tree, unused, update } from './projects.js'
+import { check, create, HttpError, listProjects, listTemplates, project, resolveEntry, root, saveTemplate, tree, unused, update } from './projects.js'
 import { clear, compile, idle, inverseSearch, log, pdf, rawLog } from './compile.js'
 
 const app = express()
@@ -42,6 +42,9 @@ app.put(route + '/file', async (req, res) => {
   res.sendStatus(204)
 })
 
+app.get('/api/templates', (_req, res) => res.json(listTemplates()))
+app.post('/api/templates', express.json({limit:'4mb'}), (req,res) => res.status(201).json(saveTemplate(req.body)))
+app.put('/api/templates/:id', express.json({limit:'4mb'}), (req,res) => res.json(saveTemplate(req.body, req.params.id)))
 app.use(express.json())
 app.get('/api/projects', (_req, res) => res.json(listProjects()))
 app.post('/api/projects', (req, res) => res.status(201).json(create(req.body?.name, req.body?.template)))

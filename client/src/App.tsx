@@ -3,16 +3,9 @@ import { AlertCircle, AlertTriangle, BookOpen, Check, ChevronDown, ChevronRight,
 import { LanguageContext, initialLanguage, translate, type Language } from './i18n';
 import EditorPane from './EditorPane';
 import PdfPane from './PdfPane';
-import { add, base, close, compile, createProject, deleteProject, edit, fileUrl, flatten, isImage, isText, load, move, open, remove, report, select, updateProject, upload, useWorkspace, type FileNode, type Project } from './store';
+import NewProjectDialog from './NewProjectDialog';
+import { add, base, close, compile, deleteProject, edit, fileUrl, flatten, isImage, isText, load, move, open, remove, report, select, updateProject, upload, useWorkspace, type FileNode, type Project } from './store';
 
-const templates = [
-  ['blank','Blank','Start with a minimal LaTeX document.'],
-  ['article','Article','Academic papers and short documents.'],
-  ['report','Report','Chapters, sections and longer documents.'],
-  ['beamer','Presentation','Slide decks with Beamer.'],
-  ['russian','Russian document','Cyrillic and XeLaTeX configuration.'],
-  ['thesis','Thesis','Structure for a dissertation or thesis.'],
-];
 const nameOf = (path: string) => path.split('/').pop() || path;
 const join = (dir: string,name:string) => dir ? dir+'/'+name : name;
 const run = (action: Promise<unknown>) => void action.catch(report);
@@ -34,8 +27,6 @@ export default function App() {
   const [projectMenu,setProjectMenu] = useState(false);
   const [settings,setSettings] = useState(false);
   const [modal,setModal] = useState(false);
-  const [name,setName] = useState('');
-  const [template,setTemplate] = useState('article');
   const [expanded,setExpanded] = useState<Set<string>>(new Set());
   const [context,setContext] = useState<{x:number;y:number;node?:FileNode}|null>(null);
   const [input,setInput] = useState<{title:string;value:string;action:(value:string)=>Promise<unknown>}|null>(null);
@@ -79,13 +70,13 @@ export default function App() {
     const keydown=(event: KeyboardEvent)=>{
       if((event.ctrlKey||event.metaKey)&&event.key==='Enter'){
         event.preventDefault();event.stopPropagation();
-        if(!event.repeat) run(compile(event.shiftKey));
+        if(!event.repeat&&!modal) run(compile(event.shiftKey));
       }
-      if(event.key==='Escape'){setContext(null);setProjectMenu(false);setSettings(false);setInput(null);setModal(false)}
+      if(event.key==='Escape'&&!modal){setContext(null);setProjectMenu(false);setSettings(false);setInput(null)}
     };
     window.addEventListener('keydown',keydown,true);
     return ()=>window.removeEventListener('keydown',keydown,true);
-  },[]);
+  },[modal]);
 
   function toggle(path:string) {
     setExpanded(old=>{const next=new Set(old); next.has(path)?next.delete(path):next.add(path);return next});
@@ -152,7 +143,7 @@ export default function App() {
         <button className="project-switch" onClick={()=>setProjectMenu(!projectMenu)} aria-expanded={projectMenu} title={t('Switch project')}><Layers size={17}/><span className="ellipsis">{project?.name||t('Projects')}</span><ChevronsUpDown size={14}/></button>
         {projectMenu&&<div className="popover project-popover"><div className="popover-label">{t('YOUR PROJECTS')}</div>
           {projects.map(p=><button key={p.id} onClick={()=>{setProjectMenu(false);run(select(p))}}><Layers size={15}/><span className="ellipsis">{p.name}</span>{p.id===project?.id&&<Check size={15} className="accent"/>}</button>)}
-          <div className="menu-divider"/><button onClick={()=>{setProjectMenu(false);setModal(true);setName('')}}><Plus size={16}/>{t('New project')}</button>
+          <div className="menu-divider"/><button onClick={()=>{setProjectMenu(false);setModal(true)}}><Plus size={16}/>{t('New project')}</button>
         </div>}
       </div>
       <div className="header-spacer"/>
@@ -193,7 +184,7 @@ export default function App() {
         <button className="primary compile-btn" title={t('Compile (Ctrl/Cmd + Enter; Shift for full rebuild)')} onClick={event=>run(compile(event.shiftKey))} disabled={compiling}><Play size={15} fill="currentColor"/>{t(compiling?'Compiling…':'Compile')}</button>
         <select className="engine-select" aria-label={t('Compiler')} title={t('Compiler')} value={automaticEngine ? 'auto' : project.engine} disabled={compiling} onChange={e=>run(updateProject(e.target.value==='auto'?{autoEngine:true}:{engine:e.target.value as Project['engine'],autoEngine:false}))}><option value="auto">{t('Auto')}</option>{Object.entries(engineNames).map(([engine,label])=><option key={engine} value={engine}>{label}</option>)}</select>
       </div>}/></section>
-    </div>:<div className="welcome"><div className="brand-icon big"><BookOpen size={32}/></div><h1>{t('Your LaTeX workspace')}</h1><p>{t('Create a project and start writing.')}</p><button className="primary" onClick={()=>{setModal(true);setName('')}}><Plus size={17}/>{t('New project')}</button></div>}
+    </div>:<div className="welcome"><div className="brand-icon big"><BookOpen size={32}/></div><h1>{t('Your LaTeX workspace')}</h1><p>{t('Create a project and start writing.')}</p><button className="primary" onClick={()=>{setModal(true)}}><Plus size={17}/>{t('New project')}</button></div>}
     <footer><span><span className="status-dot"/> {t('Local workspace')}</span><span>{compiling?t('Compiling…'):hasCompiled?result?.success?t(result.cacheHit?'Compilation successful (cached)':'Compilation successful'):t('Compilation failed'):t('Ready')}{engineLabel&&' · '+engineLabel}{lastCompiler&&' · '+lastCompiler}</span></footer>
     <input type="file" multiple ref={uploadInput} hidden onChange={e=>{if(e.target.files)run(upload(e.target.files,uploadDir.current));e.target.value=''}}/>
     {context&&<div className="popover context-menu" style={{left:context.x,top:context.y}} onClick={e=>e.stopPropagation()}>{(()=>{const n=context.node; const dir=n?.type==='directory'?n.path:'';return <>
@@ -202,7 +193,7 @@ export default function App() {
       <button onClick={()=>{setContext(null);setInput({title:t('Move')+' '+n.name,value:n.path,action:v=>move(n.path,v)})}}>{t('Move to…')}</button>
       {n.type==='file'&&n.path.endsWith('.tex')&&<button onClick={()=>{setContext(null);run(updateProject({mainFile:n.path}))}}>{t('Set as main document')}</button>}
       <button className="danger" onClick={()=>{setContext(null);if(window.confirm(t('Delete')+' '+n.path+'?'))run(remove(n.path))}}>{t('Delete')}</button></>}</>})()}</div>}
-    {modal&&<div className="overlay" onClick={()=>setModal(false)}><form className="modal" onClick={e=>e.stopPropagation()} onSubmit={e=>{e.preventDefault();void submit(()=>createProject(name.trim(),template),()=>setModal(false))}}><div className="modal-head"><h2>{t('New project')}</h2><button type="button" className="icon-btn" title={t('Close')} onClick={()=>setModal(false)}><X size={20}/></button></div><label>{t('Project name')}<input autoFocus required value={name} onChange={e=>setName(e.target.value)} placeholder={t('My document')}/></label><label>{t('Template')}</label><div className="templates">{templates.map(([id,title,desc])=><button type="button" className={'template '+(template===id?'active':'')} key={id} onClick={()=>setTemplate(id)}><FileCode size={19}/><strong>{t(title)}</strong><small>{t(desc)}</small>{template===id&&<Check size={16} className="template-check"/>}</button>)}</div><div className="modal-actions"><button type="button" className="secondary" onClick={()=>setModal(false)}>{t('Cancel')}</button><button className="primary" disabled={busy||!name.trim()}>{t('Create project')}</button></div></form></div>}
+    {modal&&<NewProjectDialog onClose={()=>setModal(false)} theme={theme} fontSize={editorZoom} setFontSize={setEditorZoom}/>}
     {input&&<div className="overlay" onClick={()=>setInput(null)}><form className="modal small-modal" onClick={e=>e.stopPropagation()} onSubmit={e=>{e.preventDefault();void submit(()=>input.action(input.value.trim()),()=>setInput(null))}}><div className="modal-head"><h2>{input.title}</h2><button type="button" className="icon-btn" title={t('Close')} onClick={()=>setInput(null)}><X size={20}/></button></div><input autoFocus required value={input.value} onChange={e=>setInput({...input,value:e.target.value})}/><div className="modal-actions"><button type="button" className="secondary" onClick={()=>setInput(null)}>{t('Cancel')}</button><button className="primary" disabled={busy||!input.value.trim()}>{t('Save')}</button></div></form></div>}
     {error&&<div className="toast"><AlertCircle size={18}/><span>{t(error)}</span><button className="icon-btn" title={t('Dismiss error')} onClick={()=>useWorkspace.setState({error:''})}><X size={16}/></button></div>}
   </div></LanguageContext.Provider>;

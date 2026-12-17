@@ -77,6 +77,45 @@ test('stream uploads over 50 MiB and replace with an empty file', async () => {
   await request(url, 'DELETE')
 })
 
+test('custom and edited templates persist and copy files into new projects', async t => {
+  const url = base.replace('/projects', '/templates')
+  const save = (suffix, method, data) => fetch(url + suffix, {method, headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)})
+  t.after(() => fs.rmSync(path.join(dir,'.templates','russian.json'),{force:true}))
+  const templates = await (await fetch(url)).json()
+  assert.equal(templates.length, 6)
+  const russian = templates.find(item=>item.id==='russian')
+  assert.ok(russian.files.some(file=>file.path==='references.bib'))
+  const original = await (await request('', 'POST', {name:'Before edit',template:'russian'})).json()
+  const edited = {...russian,files:russian.files.map(file=>file.path==='main.tex'?{...file,content:'changed'}:file)}
+  assert.equal((await save('/russian', 'PUT', edited)).status,200)
+  const custom = {name:'My template',files:[{path:'main.tex',content:'custom'},{path:'chapters/intro.tex',content:'intro'}]}
+  const response = await save('', 'POST', custom)
+  assert.equal(response.status,201)
+  const {id} = await response.json()
+  t.after(() => fs.rmSync(path.join(dir,'.templates',id+'.json'),{force:true}))
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir,'.templates',id+'.json'),'utf8')).files,custom.files)
+  assert.deepEqual((await (await fetch(url)).json()).find(item=>item.id===id).files,custom.files)
+  for (const [name,template] of [['After edit','russian'],['Custom copy',id]]) {
+    assert.equal((await request('', 'POST', {name,template})).status,201)
+  }
+  assert.equal(fs.readFileSync(path.join(dir,'After edit','main.tex'),'utf8'),'changed')
+  assert.equal(fs.readFileSync(path.join(dir,'After edit','references.bib'),'utf8'),russian.files[1].content)
+  assert.equal(fs.readFileSync(path.join(dir,'Custom copy','chapters','intro.tex'),'utf8'),'intro')
+  const updated = {...custom,name:'Renamed template',files:custom.files.map(file=>file.path==='main.tex'?{...file,content:'updated'}:file)}
+  assert.equal((await save('/'+id,'PUT',updated)).status,200)
+  assert.equal((await request('', 'POST', {name:'Updated copy',template:id})).status,201)
+  assert.equal(fs.readFileSync(path.join(dir,'Updated copy','main.tex'),'utf8'),'updated')
+  assert.equal(fs.readFileSync(path.join(dir,'Custom copy','main.tex'),'utf8'),'custom')
+  assert.notEqual(fs.readFileSync(path.join(dir,original.name,'main.tex'),'utf8'),'changed')
+  assert.equal((await (await fetch(base)).json()).length,4)
+  for (const file of ['../escape.tex','.editor.json','main.tex/child','MAIN.TEX']) {
+    assert.equal((await save('', 'POST', {...custom,files:[...custom.files,{path:file,content:''}]})).status,400)
+  }
+  assert.equal((await save('', 'POST', {...custom,files:custom.files.slice(1)})).status,400)
+  assert.equal((await save('/missing', 'PUT', custom)).status,400)
+  for (const project of await (await fetch(base)).json()) await request('/'+project.id,'DELETE')
+})
+
 test('diagnostics preserve source path, line and severity', () => {
   const messages = diagnostics('./part/a.tex:14: Undefined control sequence.\nLaTeX Warning: Label missing on input line 3.\n! Error\nl.5 foo', 'main.tex')
   assert.deepEqual(messages.map(x=>[x.file,x.line,x.severity]), [['part/a.tex',14,'error'],['main.tex',3,'warning'],['main.tex',5,'error']])
