@@ -1,0 +1,11 @@
+**/node_modules
+**/dist
+**/.git
+**/*.tsbuildinfo
+projects
+graphify-out
+benchmarks
+.gitignore
+.env
+.npm-cache
+*.log

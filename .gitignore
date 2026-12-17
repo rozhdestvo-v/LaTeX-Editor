@@ -1,0 +1,9 @@
+node_modules/
+dist/
+*.tsbuildinfo
+*.log
+.env
+.npm-cache/
+projects/*
+!projects/.gitkeep
+graphify-out/

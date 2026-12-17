@@ -1,0 +1,7 @@
+{"scenario":"cold","milliseconds":22913,"cacheHit":false,"latexRuns":4,"biberRuns":1,"pdfBytes":379262,"pdfHash":"cb24abd0f806082606563f90a161835d424f7c2f21b680deafa8a6c59eb08dc9"}
+{"scenario":"unchanged-1","milliseconds":21960,"cacheHit":false,"latexRuns":4,"biberRuns":1,"pdfBytes":379262,"pdfHash":"0eb140097fb8933e6bb5a8afbdc6befc333dfe7b15d853f2a58411ee3b507532"}
+{"scenario":"unchanged-2","milliseconds":20526,"cacheHit":false,"latexRuns":4,"biberRuns":1,"pdfBytes":379262,"pdfHash":"0af1cfd5c8de009db06bd443661333232a9a14c9137eaa63ed26123f00e2f23b"}
+{"scenario":"unchanged-3","milliseconds":21241,"cacheHit":false,"latexRuns":4,"biberRuns":1,"pdfBytes":379262,"pdfHash":"5d0241d4cdf84a10ba706fd8b0fdb68e6100f8af43a492b0674791eee07bc0b9"}
+{"scenario":"edited-1","milliseconds":19835,"cacheHit":false,"latexRuns":4,"biberRuns":1,"pdfBytes":379293,"pdfHash":"59497c66d5d58a1f8f14ad7fd32c67613aeda6511d2b029163f1c9bb7065fc31"}
+{"scenario":"edited-2","milliseconds":19568,"cacheHit":false,"latexRuns":4,"biberRuns":1,"pdfBytes":379293,"pdfHash":"cfc10725a282437ea2905b6147af82d4ad93c73e52d0bbd758b1872c5cd93198"}
+{"scenario":"edited-3","milliseconds":19048,"cacheHit":false,"latexRuns":4,"biberRuns":1,"pdfBytes":379293,"pdfHash":"3fc7d6de66c1c64f2d8170f337e33dfface24c284f7014f4ec96a8eb7d60d46c"}

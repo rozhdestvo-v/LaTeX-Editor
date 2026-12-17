@@ -1,0 +1,4 @@
+{"scenario":"engine-warmup","milliseconds":17156}
+{"scenario":"direct-pdflatex-1","milliseconds":1344,"pdfBytes":379293,"rerunRequested":false}
+{"scenario":"direct-pdflatex-2","milliseconds":1467,"pdfBytes":379293,"rerunRequested":false}
+{"scenario":"direct-pdflatex-3","milliseconds":1489,"pdfBytes":379293,"rerunRequested":false}

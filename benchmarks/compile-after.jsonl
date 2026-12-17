@@ -1,0 +1,7 @@
+{"scenario":"cold","milliseconds":18134,"cacheHit":false,"latexRuns":4,"biberRuns":1,"fontGenerationLines":18,"pdfBytes":379262,"pdfHash":"58c19786545b320d41bdf20cdc69f30c7019d2e4893d65b9b45c9d47c1ce9d48"}
+{"scenario":"unchanged-1","milliseconds":7,"cacheHit":true,"latexRuns":0,"biberRuns":0,"fontGenerationLines":0,"pdfBytes":379262,"pdfHash":"58c19786545b320d41bdf20cdc69f30c7019d2e4893d65b9b45c9d47c1ce9d48"}
+{"scenario":"unchanged-2","milliseconds":7,"cacheHit":true,"latexRuns":0,"biberRuns":0,"fontGenerationLines":0,"pdfBytes":379262,"pdfHash":"58c19786545b320d41bdf20cdc69f30c7019d2e4893d65b9b45c9d47c1ce9d48"}
+{"scenario":"unchanged-3","milliseconds":5,"cacheHit":true,"latexRuns":0,"biberRuns":0,"fontGenerationLines":0,"pdfBytes":379262,"pdfHash":"58c19786545b320d41bdf20cdc69f30c7019d2e4893d65b9b45c9d47c1ce9d48"}
+{"scenario":"edited-1","milliseconds":1423,"cacheHit":false,"latexRuns":1,"biberRuns":0,"fontGenerationLines":0,"pdfBytes":379293,"pdfHash":"bf86a4e40f76fd0460f51b27f807e5de12c5ca2bc57d5734af81d961e2c0f43e"}
+{"scenario":"edited-2","milliseconds":1780,"cacheHit":false,"latexRuns":1,"biberRuns":0,"fontGenerationLines":0,"pdfBytes":379293,"pdfHash":"5a20b7b516570635db61103caa0256be738d062992fedcdb4eca05c21e3eeace"}
+{"scenario":"edited-3","milliseconds":1374,"cacheHit":false,"latexRuns":1,"biberRuns":0,"fontGenerationLines":0,"pdfBytes":379293,"pdfHash":"532563d039aeb6a68fb7f8164d0820b50d716d895763ab442d9cecd128218899"}

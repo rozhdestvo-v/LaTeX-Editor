@@ -1,0 +1,324 @@
+import { test, after } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { once } from 'node:events'
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'editor-test-'))
+process.env.PROJECTS_DIR = dir
+const { default: app } = await import('../dist/index.js')
+const { diagnostics } = await import('../dist/compile.js')
+const server = app.listen(0, '127.0.0.1')
+await once(server, 'listening')
+const addr = server.address()
+assert.ok(addr && typeof addr !== 'string')
+const base = 'http://127.0.0.1:' + addr.port + '/api/projects'
+after(() => {
+  server.close()
+  fs.rmSync(dir, {recursive: true, force: true})
+})
+
+function request(url, method, data) {
+  return fetch(base + url, {method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)})
+}
+
+test('project lifecycle, binary data and path confinement', async () => {
+  const response = await request('', 'POST', {name:'Тест', template:'russian'})
+  assert.equal(response.status, 201)
+  const p = await response.json()
+  const url = '/' + p.id
+  assert.equal(p.engine, 'xelatex')
+  assert.equal((await request('', 'POST', {name: 'Тест'})).status, 409)
+  assert.equal((await request('', 'POST', {name:'../outside'})).status, 400)
+  const main = await (await fetch(base + url + '/file?path=main.tex')).text()
+  assert.match(main, /Теорема Пифагора/)
+  assert.match(main, /backend=biber/)
+  assert.equal((await request(url + '/folder', 'POST', {path:'img'})).status, 201)
+  const bytes = Buffer.from([0,255,42])
+  const file = base + url + '/file?path=img/fig.png'
+  assert.equal((await fetch(file, {method:'PUT',body:bytes})).status, 204)
+  assert.deepEqual(Buffer.from(await (await fetch(file)).arrayBuffer()), bytes)
+  for (const bad of ['../test', 'img/../../a', '.editor.json', '.git/config', 'C:\\abc', '/etc/passwd']) {
+    assert.equal((await fetch(base + url + '/file?path=' + encodeURIComponent(bad), {method:'PUT', body:'bad'})).status, 400)
+  }
+  fs.symlinkSync(dir, path.join(dir,'Тест','link'), 'junction')
+  assert.equal((await fetch(base + url + '/file?path=link/test')).status,400)
+  const files = await (await fetch(base + url + '/tree')).json()
+  assert.deepEqual(files.map((item) => item.path), ['img','main.tex','references.bib'])
+  assert.equal((await request(url + '/entry','PATCH',{path:'main.tex',newPath:'doc.tex'})).status,204)
+  const renamed = await (await request(url,'PATCH',{name:'New',engine:'pdflatex'})).json()
+  assert.equal(renamed.mainFile,'doc.tex')
+  assert.equal(renamed.engine,'pdflatex')
+  for (const engine of ['latex', 'lualatex']) {
+    assert.equal((await request('/'+renamed.id,'PATCH',{engine})).status,200)
+    assert.equal((await (await fetch(base)).json())[0].engine,engine)
+  }
+  for (const engine of ['toString', ['latex'], '-shell-escape']) {
+    assert.equal((await request('/'+renamed.id,'PATCH',{engine})).status,400)
+  }
+  assert.equal((await request('/'+renamed.id,'DELETE')).status,204)
+  assert.deepEqual(await (await fetch(base)).json(), [])
+})
+
+test('stream uploads over 50 MiB and replace with an empty file', async () => {
+  const p = await (await request('', 'POST', {name:'Upload'})).json()
+  const url = '/' + p.id
+  const file = base + url + '/file?path=sub/data.bin'
+  async function* chunks() {
+    const chunk = Buffer.alloc(1024 * 1024, 42)
+    for (let i = 0; i < 51; i++) yield chunk
+  }
+  assert.equal((await fetch(file, {method:'PUT', body: chunks(), duplex:'half'})).status, 204)
+  const saved = path.join(dir, p.name, 'sub/data.bin')
+  assert.equal(fs.statSync(saved).size, 51 * 1024 * 1024)
+  assert.equal((await fetch(file, {method:'PUT'})).status, 204)
+  assert.equal(fs.statSync(saved).size, 0)
+  await request(url, 'DELETE')
+})
+
+test('diagnostics preserve source path, line and severity', () => {
+  const messages = diagnostics('./part/a.tex:14: Undefined control sequence.\nLaTeX Warning: Label missing on input line 3.\n! Error\nl.5 foo', 'main.tex')
+  assert.deepEqual(messages.map(x=>[x.file,x.line,x.severity]), [['part/a.tex',14,'error'],['main.tex',3,'warning'],['main.tex',5,'error']])
+})
+
+test('warning floods leave room for late errors', () => {
+  const warnings = Array.from({length: 1000}, (_, i) => 'LaTeX Warning: item ' + i)
+  const items = diagnostics([...warnings, '! Failed', 'l.42 bad'].join('\n'), 'main.tex')
+  assert.ok(items.length <= 500)
+  assert.deepEqual(items.at(-1), {file:'main.tex', severity:'error', message:'Failed', line:42})
+})
+
+test('missing glyphs show one warning per font', () => {
+  const messages = diagnostics('Missing character: There is no А in font larm1200!\nMissing character: There is no Б in font larm1200!\nMissing character: There is no А in font larm1000!', 'main.tex')
+  assert.deepEqual(messages.map(x => x.severity), ['warning', 'warning'])
+})
+
+test('final logs restore parent source locations and parse bibliography warnings', () => {
+  const messages = diagnostics('(./main.tex (./part/a.tex\nLaTeX Warning: Label missing on input line 7.\n)\nLaTeX Warning: Label missing on input line 11.\n)\n[320] Biber.pm:42> WARN - missing author\nWarning--empty year', 'main.tex')
+  assert.deepEqual(messages.map(x => [x.file, x.line]), [['part/a.tex',7], ['main.tex',11], ['main.tex',undefined], ['main.tex',undefined]])
+})
+
+test('inverse search rejects invalid page and coordinates', async () => {
+  const p = await (await request('', 'POST', {name:'Coordinates'})).json()
+  const url = base + '/' + p.id + '/synctex?'
+  for (const query of ['page=0', 'page=1.5', 'page=1&x=3', 'page=1e9']) {
+    assert.equal((await fetch(url + query + '&x=0&y=0')).status, 400)
+  }
+  for (const x of ['', '-1', 'Infinity', '1e10', '1:other.pdf']) {
+    assert.equal((await fetch(url + 'page=1&y=0&x=' + x)).status, 400)
+  }
+  assert.equal((await fetch(url + 'page=1&y=0&x=0')).status, 404)
+})
+
+for (const engine of ['pdflatex', 'latex', 'lualatex', 'xelatex']) {
+  test('compile with ' + engine, {skip: !process.env.TEST_LATEX}, async () => {
+    const p = await (await request('', 'POST', {name:engine, template:'blank'})).json()
+    const url = '/' + p.id
+    await request(url, 'PATCH', {engine})
+    if (engine === 'lualatex') {
+      const body = String.raw`\documentclass{article}
+\usepackage{fontspec}\setmainfont{DejaVu Serif}
+\begin{document}
+\directlua{assert(not io.open("/app/server/package.json", "r"))}
+Привет
+\end{document}`
+      await fetch(base + url + '/file?path=main.tex', {method:'PUT',body})
+    }
+    const result = await (await request(url + '/compile','POST')).json()
+    if (engine === 'lualatex' && process.platform !== 'linux') {
+      assert.equal(result.success, false)
+      assert.match(result.log, /Landlock/)
+      return
+    }
+    assert.ok(result.success, result.log)
+    assert.match(result.log, {pdflatex:/Running 'pdflatex /, latex:/Running 'dvipdf/, lualatex:/Running 'lualatex --nosocket /, xelatex:/Running 'xelatex /}[engine])
+    assert.equal(Buffer.from(await (await fetch(base + url + '/pdf')).arrayBuffer()).subarray(0,4).toString(), '%PDF')
+    const location = await (await fetch(base + url + '/synctex?page=1&x=155.5&y=135')).json()
+    assert.equal(location.path, 'main.tex', JSON.stringify(location))
+    assert.ok(location.line > 0)
+  })
+}
+
+test('inverse search retains nested input after failed rebuild and clears on rename', {skip: !process.env.TEST_LATEX}, async () => {
+  const p = await (await request('', 'POST', {name:'Nested', template:'blank'})).json()
+  const url = '/' + p.id
+  await request(url, 'PATCH', {engine:'pdflatex'})
+  const main = base + url + '/file?path=main.tex'
+  const lookup = base + url + '/synctex?page=1&x=160&y=135'
+  await fetch(main, {method:'PUT',body:'\\documentclass{article}\n\\begin{document}\n\\input{parts/text}\n\\end{document}'})
+  await fetch(base + url + '/file?path=parts/text.tex', {method:'PUT',body:'% comment\n\nNested text here.\\par\n'})
+  const result = await (await request(url + '/compile','POST')).json()
+  assert.ok(result.success, result.log)
+  const expected = {path:'parts/text.tex', line:3}
+  assert.deepEqual(await (await fetch(lookup)).json(), expected)
+  await fetch(main, {method:'PUT',body:'\\badcommand'})
+  assert.equal((await (await request(url + '/compile','POST')).json()).success, false)
+  assert.deepEqual(await (await fetch(lookup)).json(), expected)
+  await request(url, 'PATCH', {name:'Renamed'})
+  await request('', 'POST', {name:p.name})
+  assert.equal((await fetch(lookup)).status, 404)
+})
+
+test('incremental compilation checks disk contents, dependencies and settings', {skip: !process.env.TEST_LATEX}, async () => {
+  const p = await (await request('', 'POST', {name:'Incremental'})).json()
+  const url = '/' + p.id
+  const build = async () => (await request(url + '/compile', 'POST')).json()
+  const part = path.join(dir, p.name, 'part.tex')
+  const main = path.join(dir, p.name, 'main.tex')
+  await request(url, 'PATCH', {engine:'pdflatex'})
+  fs.writeFileSync(main, '\\documentclass{article}\n\\begin{document}\n\\input{part}\n\\end{document}')
+  fs.writeFileSync(part, '\\typeout{FIRST} First')
+  const first = await build()
+  assert.ok(first.success && !first.cacheHit && first.log.includes('FIRST'), first.log)
+  assert.deepEqual(await build(), {...first, cacheHit:true})
+  const forced = await (await request(url + '/compile?force=1', 'POST')).json()
+  assert.ok(forced.success && !forced.cacheHit, forced.log)
+  const {mtime} = fs.statSync(part)
+  fs.writeFileSync(part, '\\typeout{OTHER} Other')
+  fs.utimesSync(part, mtime, mtime)
+  const second = await build()
+  assert.ok(second.success && !second.cacheHit && second.log.includes('OTHER'), second.log)
+  assert.equal((await build()).cacheHit, true)
+  fs.unlinkSync(part)
+  assert.equal((await build()).success, false)
+  assert.equal((await build()).success, false)
+  fs.writeFileSync(part, 'Fixed')
+  assert.equal((await build()).success, true)
+  await request(url, 'PATCH', {engine:'xelatex'})
+  const switched = await build()
+  assert.ok(switched.success && !switched.cacheHit && switched.log.includes("Running 'xelatex "), switched.log)
+  await request(url, 'PATCH', {mainFile:'part.tex'})
+  assert.equal((await build()).success, false)
+})
+
+test('large logs preserve full output and late final-pass diagnostics', {skip: !process.env.TEST_LATEX}, async () => {
+  const p = await (await request('', 'POST', {name:'Large'})).json()
+  const url = '/' + p.id
+  await request(url, 'PATCH', {engine:'pdflatex'})
+  const raw = base + url + '/log/raw'
+  assert.equal((await fetch(raw)).status, 404)
+  const body = String.raw`\documentclass{article}
+\begin{document}
+\typeout{START-OF-LARGE-LOG}
+\newcount\iter
+\loop\ifnum\iter<70000
+\typeout{0123456789012345678901234567890123456789012345678901234567890123456789}
+\advance\iter by 1
+\repeat
+\wlog{LaTeX Warning: final-only warning}
+Hello
+\end{document}`
+  await fetch(base + url + '/file?path=main.tex', {method:'PUT',body})
+  const result = await (await request(url + '/compile','POST')).json()
+  assert.equal(result.success, true)
+  assert.equal(result.logAvailable, true)
+  assert.equal(result.logTruncated, true)
+  assert.ok(result.log.length <= 256 * 1024)
+  assert.ok(result.diagnostics.some(item => item.message.includes('final-only warning')))
+  const full = await (await fetch(raw)).text()
+  assert.ok(full.length > 4 * 1024 * 1024 && full.includes('START-OF-LARGE-LOG'))
+  assert.ok(full.endsWith(result.log))
+  await request(url, 'DELETE')
+  const next = await (await request('', 'POST', {name:p.name})).json()
+  assert.equal(next.id, p.id)
+  assert.equal((await fetch(raw)).status, 404)
+})
+
+test('compile and retain last valid PDF after an error', {skip: !process.env.TEST_LATEX}, async () => {
+  const p = await (await request('', 'POST', {name:'Compile', template:process.env.TEST_LATEX})).json()
+  const url = '/' + p.id
+  const result = await (await request(url + '/compile','POST')).json()
+  assert.ok(result.success, result.log)
+  if (process.env.TEST_LATEX === 'russian') {
+    assert.match(result.log, /Empty bibliography|Citation .*knuth.* undefined/i)
+    assert.doesNotMatch(JSON.stringify(result.diagnostics), /Empty bibliography|Citation .*knuth.* undefined|csquotes/i)
+    const main = path.join(dir, p.name, 'main.tex')
+    fs.writeFileSync(main, fs.readFileSync(main, 'utf8').replace('Пифагора', 'Пифагора (правка)'))
+    const edited = await (await request(url + '/compile','POST')).json()
+    assert.ok(edited.success && !edited.cacheHit, edited.log)
+    assert.doesNotMatch(edited.log, /Running 'biber /)
+    const bib = path.join(dir, p.name, 'references.bib')
+    fs.writeFileSync(bib, fs.readFileSync(bib, 'utf8').replace('1984', '1985'))
+    const changedBib = await (await request(url + '/compile','POST')).json()
+    assert.ok(changedBib.success && !changedBib.cacheHit, changedBib.log)
+    assert.match(changedBib.log, /Running 'biber /)
+  }
+  const previous = await (await fetch(base + url + '/pdf')).arrayBuffer()
+  assert.equal(Buffer.from(previous).subarray(0,4).toString(), '%PDF')
+  await fetch(base + url + '/file?path=main.tex', {method:'PUT',body:'\\badcommand'})
+  const failed = await (await request(url + '/compile','POST')).json()
+  assert.equal(failed.success,false)
+  assert.equal(failed.pdfAvailable,true)
+  assert.deepEqual(await (await fetch(base + url + '/pdf')).arrayBuffer(), previous)
+})
+
+test('auto engine honors main directives, reachable dependencies and literal examples', async () => {
+  const {detectEngine} = await import('../dist/engine.js')
+  const detect = (main, files = {}) => detectEngine('main.tex', file => file === 'main.tex' ? main : files[file], 'xelatex')
+  for (const engine of ['xelatex','pdflatex','lualatex','latex']) {
+    assert.equal(detect('% !TeX program = ' + engine.toUpperCase() + '\n\\directlua{}'), engine)
+  }
+  assert.equal(detect(String.raw`% \usepackage{fontspec}
+\verb|\setmainfont{}|
+\begin{verbatim}
+% !TeX program = lualatex
+\directlua{}
+\end{verbatim}`, {'unused.tex':'\\directlua{}'}), 'pdflatex')
+  assert.equal(detect(String.raw`\documentclass{ncc}
+\usepackage[T2A]{fontenc}\usepackage[utf8]{inputenc}
+Привет`), 'pdflatex')
+  const files = {
+    'local.cls':'\\RequirePackage{custom}',
+    'custom.sty':'\\RequirePackage\n[foo]\n{amsmath,\nfontspec}',
+    'a.tex':'\\include{b}',
+    'b.tex':'\\input{a}\\usepackage{luatexja}'
+  }
+  assert.equal(detect('\\documentclass{local}', files), 'xelatex')
+  assert.equal(detect('\\usepackage{unicode-math}\\input{a}', files), 'lualatex')
+  assert.equal(detect('\\usepackage{polyglossia}'), 'xelatex')
+  assert.equal(detect('\\setmainfont{Example}\\directlua{}'), 'lualatex')
+})
+
+test('old settings enable detection and explicit engine selections persist', async () => {
+  const p = await (await request('', 'POST', {name:'Migration'})).json()
+  assert.equal(p.autoEngine, true)
+  const url = '/' + p.id
+  fs.writeFileSync(path.join(dir, p.name, '.editor.json'), JSON.stringify({engine:'latex'}))
+  const get = async () => (await (await fetch(base)).json()).find(x => x.id === p.id)
+  assert.equal((await get()).autoEngine, true)
+  assert.equal((await get()).engine, 'latex')
+  await request(url, 'PATCH', {engine:'xelatex'})
+  assert.equal((await get()).autoEngine, false)
+  assert.equal((await request(url, 'PATCH', {autoEngine:'false'})).status, 400)
+  await request(url, 'PATCH', {autoEngine:true})
+  assert.equal((await get()).autoEngine, true)
+})
+
+test('auto compilation tracks the actual engine through cache and manual changes', {skip: !process.env.TEST_LATEX}, async () => {
+  const p = await (await request('', 'POST', {name:'Auto'})).json()
+  const url = '/' + p.id
+  const part = path.join(dir, p.name, 'settings.tex')
+  fs.writeFileSync(path.join(dir, p.name, 'main.tex'), String.raw`\documentclass{article}
+\input{settings}
+\begin{document}Hello\end{document}`)
+  const checkBuild = async (engine, cached = false) => {
+    const result = await (await request(url + '/compile', 'POST')).json()
+    assert.ok(result.success, result.log)
+    assert.equal(result.engine, engine)
+    assert.equal(result.cacheHit, cached)
+    assert.ok(result.log.includes("Running '" + engine + ' '), result.log)
+  }
+  fs.writeFileSync(part, '\\usepackage[T2A]{fontenc}\\usepackage[utf8]{inputenc}')
+  await checkBuild('pdflatex')
+  await checkBuild('pdflatex', true)
+  fs.writeFileSync(part, '\\usepackage{fontspec}')
+  await checkBuild('xelatex')
+  await checkBuild('xelatex', true)
+  fs.writeFileSync(part, '')
+  await checkBuild('pdflatex')
+  await request(url, 'PATCH', {engine:'xelatex', autoEngine:false})
+  await checkBuild('xelatex')
+  await request(url, 'PATCH', {autoEngine:true})
+  await checkBuild('pdflatex')
+})
