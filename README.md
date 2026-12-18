@@ -5,19 +5,14 @@
 ## Запуск с нуля (Windows)
 
 1. Скачайте и установите [Docker Desktop для Windows](https://docs.docker.com/desktop/setup/install/windows-install/). Выберите WSL 2. Если потребуется его установка, следуйте [инструкции Microsoft](https://learn.microsoft.com/windows/wsl/install).
-2. Запустите Docker Desktop и дождитесь его готовности.
-3. [Скачайте архив проекта](https://github.com/rozhdestvo-v/LaTeX-Editor/archive/refs/heads/main.zip), распакуйте его и откройте в полученной папке PowerShell.
-4. Выполните команду:
+2. [Скачайте архив проекта](https://github.com/rozhdestvo-v/LaTeX-Editor/archive/refs/heads/main.zip) и полностью распакуйте его.
+3. Откройте распакованную папку и дважды щёлкните **LaTeX Studio.cmd**.
 
-```bash
-docker compose up -d --wait
-```
+Ярлык запускает Docker Desktop при необходимости, дожидается готовности и открывает редактор в браузере. Docker Desktop должен быть установлен.
 
-5. Откройте [http://localhost:3000](http://localhost:3000) в браузере.
+Для запуска из PowerShell откройте папку проекта и выполните `docker compose up -d --wait`, затем откройте [http://localhost:3000](http://localhost:3000).
 
 Первый запуск требует интернета, времени на загрузку и нескольких гигабайт свободного места. Node.js, LaTeX и его пакеты устанавливаются внутри Docker автоматически. Затем редактор работает офлайн.
-
-Для следующих запусков можно использовать ярлык **LaTeX Studio** на рабочем столе, если он создан, или файл `Start-LaTeX.ps1`. Он запускает Docker Desktop при необходимости и открывает редактор в браузере.
 
 На macOS установите [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/), на Linux — [Docker Engine](https://docs.docker.com/engine/install/) и [Docker Compose](https://docs.docker.com/compose/install/linux/). Далее выполните ту же команду в папке проекта.
 
