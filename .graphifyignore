@@ -1,4 +1,5 @@
 projects/
+.fonts/
 node_modules/
 dist/
 graphify-out/

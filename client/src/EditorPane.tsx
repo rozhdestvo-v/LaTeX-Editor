@@ -1,13 +1,17 @@
 import { LanguageContext, ru, translate } from './i18n'
 import { useEffect, useRef, useContext, type Dispatch, type SetStateAction } from 'react'
 import { basicSetup, EditorView } from 'codemirror'
+import { tooltips } from '@codemirror/view'
 import { Annotation, Compartment, EditorState, Prec } from '@codemirror/state'
 import { StreamLanguage } from '@codemirror/language'
 import { autocompletion, snippet, snippetCompletion, type Completion, type CompletionContext } from '@codemirror/autocomplete'
 import { lintGutter, linter, setDiagnostics, type Diagnostic as LintDiagnostic } from '@codemirror/lint'
-import type { Diagnostic } from './store'
+import { useWorkspace, type Diagnostic } from './store'
+import { maskLatex } from './navigationModel'
+import { diagnosticHint, quickFix } from './quickFix'
 import { stex } from '@codemirror/legacy-modes/mode/stex'
 import { oneDark } from '@codemirror/theme-one-dark'
+import { studioFind } from './FindPanel'
 import './panes.css'
 
 type Resource = { path: string; content?: string }
@@ -18,7 +22,8 @@ type Props = {
   theme: 'light' | 'dark'
   resources: Resource[]
   diagnostics?: Diagnostic[]
-  jump?: { line: number; column?: number; token: number }
+  onPdf?: (line: number, column: number) => void
+  jump?: { line: number; column?: number; length?: number; token: number }
   fontSize: number
   setFontSize: Dispatch<SetStateAction<number>>
 }
@@ -130,15 +135,15 @@ const closeEnvironment = EditorView.inputHandler.of((view, from, to, text) => {
 
 const lightTheme = EditorView.theme({ '&': { color: '#20252d' }, '.cm-gutters': { backgroundColor: '#f5f6f8', color: '#707a89' } })
 
-export default function EditorPane({ path, value, onChange, theme, resources, diagnostics, jump, fontSize, setFontSize }: Props) {
+export default function EditorPane({ path, value, onChange, theme, resources, diagnostics, jump, fontSize, setFontSize, onPdf }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
   const themeConfig = useRef(new Compartment())
   const languageConfig = useRef(new Compartment())
   const language = useContext(LanguageContext)
   const locale = () => [EditorState.phrases.of(language === 'ru' ? ru : {}), EditorView.contentAttributes.of({ 'aria-label': translate(language, 'Source code editor') })]
-  const callbacks = useRef({ onChange, resources })
-  callbacks.current = { onChange, resources }
+  const callbacks = useRef({ onChange, resources, onPdf })
+  callbacks.current = { onChange, resources, onPdf }
 
   useEffect(() => {
     if (!host.current) return
@@ -148,13 +153,24 @@ export default function EditorPane({ path, value, onChange, theme, resources, di
         doc: value,
         extensions: [
           basicSetup,
+          studioFind,
           linter(null),
           lintGutter(),
+          tooltips({position: 'absolute', tooltipSpace: view => view.dom.getBoundingClientRect()}),
           path.toLowerCase().endsWith('.bib') ? bibtex : StreamLanguage.define(stex),
           themeConfig.current.of(theme === 'dark' ? oneDark : lightTheme),
           Prec.highest(closeEnvironment),
           autocompletion({ override: [context => completionSource(callbacks.current.resources, context)] }),
           EditorView.lineWrapping,
+          EditorView.domEventHandlers({
+            dblclick(event, editor) {
+              if (!callbacks.current.onPdf || !editor.contentDOM.contains(event.target as Node)) return
+              const pos = editor.posAtCoords({x: event.clientX, y: event.clientY})
+              if (pos == null) return
+              const line = editor.state.doc.lineAt(pos)
+              callbacks.current.onPdf(line.number, pos - line.from + 1)
+            },
+          }),
           languageConfig.current.of(locale()),
           EditorView.updateListener.of(update => {
             if (update.docChanged && !update.transactions.some(transaction => transaction.annotation(externalUpdate))) {
@@ -196,24 +212,42 @@ export default function EditorPane({ path, value, onChange, theme, resources, di
     const view = viewRef.current
     if (!view) return
     const markers: LintDiagnostic[] = []
+    const doc = view.state.doc
+    let clean: string | undefined
     for (const diagnostic of diagnostics ?? []) {
       if (diagnostic.file?.replace(/^\.\//, '') !== path || !diagnostic.line ||
           !Number.isInteger(diagnostic.line) || diagnostic.line < 1 || diagnostic.line > view.state.doc.lines) continue
       const line = view.state.doc.line(diagnostic.line)
-      markers.push({ from: line.from, to: line.to, severity: diagnostic.severity, message: diagnostic.message })
+      const marker: LintDiagnostic = {from: line.from, to: line.to, severity: diagnostic.severity, message: diagnostic.message}
+      const hint = diagnosticHint(diagnostic.message)
+      const fix = hint && diagnostic.severity === 'error' && /\.tex$/i.test(path)
+        ? quickFix(clean ??= maskLatex(doc.toString()), line.from, line.to, diagnostic.message, useWorkspace.getState().project?.mainFile === path)
+        : undefined
+      if (fix) {
+        marker.actions = [{
+          name: translate(language, fix.from === fix.to ? 'Insert' : 'Replace with') + ' ' + fix.insert.trim(),
+          apply(editor) {
+            const state = useWorkspace.getState()
+            if (editor.state.doc !== doc || !state.diagnosticsCurrent || state.active !== path || state.result?.diagnostics !== diagnostics) return
+            editor.dispatch({changes: fix, userEvent: 'input.quickfix'})
+            editor.focus()
+          },
+        }]
+      }
+      if (hint) marker.source = translate(language, hint)
+      markers.push(marker)
     }
     view.dispatch(setDiagnostics(view.state, markers))
-  }, [path, diagnostics, value])
+  }, [path, diagnostics, value, language])
 
   useEffect(() => {
     const view = viewRef.current
     if (!view || !jump) return
     const line = view.state.doc.line(Math.min(view.state.doc.lines, Math.max(1, Math.trunc(jump.line))))
     const anchor = line.from + Math.min(line.length, Math.max(0, (jump.column ?? 1) - 1))
-    view.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: 'center' }) })
+    view.dispatch({ selection: { anchor, head: Math.min(line.to, anchor + (jump.length ?? 0)) }, effects: EditorView.scrollIntoView(anchor, { y: 'center' }) })
     view.focus()
   }, [jump, path])
 
   return <div ref={host} className="source-editor" style={{ fontSize }} />
 }
-

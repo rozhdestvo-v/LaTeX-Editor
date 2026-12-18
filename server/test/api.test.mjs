@@ -8,7 +8,7 @@ import { once } from 'node:events'
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'editor-test-'))
 process.env.PROJECTS_DIR = dir
 const { default: app } = await import('../dist/index.js')
-const { diagnostics } = await import('../dist/compile.js')
+const { diagnostics, pdfLocation } = await import('../dist/compile.js')
 const server = app.listen(0, '127.0.0.1')
 await once(server, 'listening')
 const addr = server.address()
@@ -85,15 +85,24 @@ test('custom and edited templates persist and copy files into new projects', asy
   assert.equal(templates.length, 6)
   const russian = templates.find(item=>item.id==='russian')
   assert.ok(russian.files.some(file=>file.path==='references.bib'))
+  assert.equal(russian.description,null)
   const original = await (await request('', 'POST', {name:'Before edit',template:'russian'})).json()
-  const edited = {...russian,files:russian.files.map(file=>file.path==='main.tex'?{...file,content:'changed'}:file)}
-  assert.equal((await save('/russian', 'PUT', edited)).status,200)
-  const custom = {name:'My template',files:[{path:'main.tex',content:'custom'},{path:'chapters/intro.tex',content:'intro'}]}
+  const {description: _description, mainFile: _mainFile, ...legacyRussian} = russian
+  fs.mkdirSync(path.join(dir,'.templates'),{recursive:true})
+  fs.writeFileSync(path.join(dir,'.templates','russian.json'),JSON.stringify(legacyRussian))
+  assert.equal((await (await fetch(url)).json()).find(item=>item.id==='russian').description,null)
+  assert.equal((await (await fetch(url)).json()).find(item=>item.id==='russian').mainFile,'main.tex')
+  const edited = {...russian,description:'Описание шаблона',files:russian.files.map(file=>file.path==='main.tex'?{...file,content:'changed'}:file)}
+  assert.equal((await (await save('/russian', 'PUT', edited)).json()).description,edited.description)
+  assert.equal((await (await fetch(url)).json()).find(item=>item.id==='russian').description,edited.description)
+  const custom = {name:'My template',description:'My description',files:[{path:'main.tex',content:'custom'},{path:'chapters/intro.tex',content:'intro'}]}
   const response = await save('', 'POST', custom)
   assert.equal(response.status,201)
-  const {id} = await response.json()
+  const {id,description} = await response.json()
+  assert.equal(description,custom.description)
   t.after(() => fs.rmSync(path.join(dir,'.templates',id+'.json'),{force:true}))
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir,'.templates',id+'.json'),'utf8')).files,custom.files)
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir,'.templates',id+'.json'),'utf8')).description,custom.description)
   assert.deepEqual((await (await fetch(url)).json()).find(item=>item.id===id).files,custom.files)
   for (const [name,template] of [['After edit','russian'],['Custom copy',id]]) {
     assert.equal((await request('', 'POST', {name,template})).status,201)
@@ -101,17 +110,34 @@ test('custom and edited templates persist and copy files into new projects', asy
   assert.equal(fs.readFileSync(path.join(dir,'After edit','main.tex'),'utf8'),'changed')
   assert.equal(fs.readFileSync(path.join(dir,'After edit','references.bib'),'utf8'),russian.files[1].content)
   assert.equal(fs.readFileSync(path.join(dir,'Custom copy','chapters','intro.tex'),'utf8'),'intro')
-  const updated = {...custom,name:'Renamed template',files:custom.files.map(file=>file.path==='main.tex'?{...file,content:'updated'}:file)}
+  const updated = {...custom,name:'Renamed template',description:'Updated description',files:custom.files.map(file=>file.path==='main.tex'?{...file,content:'updated'}:file)}
   assert.equal((await save('/'+id,'PUT',updated)).status,200)
+  assert.equal((await (await fetch(url)).json()).find(item=>item.id===id).description,updated.description)
+  assert.equal((await save('/russian','PUT',{...edited,description:''})).status,200)
+  assert.equal((await (await fetch(url)).json()).find(item=>item.id==='russian').description,'')
   assert.equal((await request('', 'POST', {name:'Updated copy',template:id})).status,201)
   assert.equal(fs.readFileSync(path.join(dir,'Updated copy','main.tex'),'utf8'),'updated')
   assert.equal(fs.readFileSync(path.join(dir,'Custom copy','main.tex'),'utf8'),'custom')
   assert.notEqual(fs.readFileSync(path.join(dir,original.name,'main.tex'),'utf8'),'changed')
   assert.equal((await (await fetch(base)).json()).length,4)
+  const renamed = {...custom, mainFile:'текст/работа.tex', files:[
+    {...custom.files[0],path:'текст/работа.tex'}, {...custom.files[1],path:'части/введение.tex'}
+  ]}
+  assert.equal((await save('/'+id,'PUT',renamed)).status,200)
+  for (const mainFile of ['missing.tex','../escape.tex','invalid.bib',null]) {
+    assert.equal((await save('/'+id,'PUT',{...renamed,mainFile})).status,400)
+  }
+  const copy = await (await request('', 'POST', {name:'Renamed files',template:id})).json()
+  assert.equal(copy.mainFile,renamed.mainFile)
+  for (const file of renamed.files) assert.equal(fs.readFileSync(path.join(dir,copy.name,file.path),'utf8'),file.content)
+  assert.equal(fs.existsSync(path.join(dir,copy.name,'main.tex')),false)
   for (const file of ['../escape.tex','.editor.json','main.tex/child','MAIN.TEX']) {
     assert.equal((await save('', 'POST', {...custom,files:[...custom.files,{path:file,content:''}]})).status,400)
   }
   assert.equal((await save('', 'POST', {...custom,files:custom.files.slice(1)})).status,400)
+  for (const description of [42, 'x'.repeat(281)]) {
+    assert.equal((await save('', 'POST', {...custom,description})).status,400)
+  }
   assert.equal((await save('/missing', 'PUT', custom)).status,400)
   for (const project of await (await fetch(base)).json()) await request('/'+project.id,'DELETE')
 })
@@ -136,6 +162,22 @@ test('missing glyphs show one warning per font', () => {
 test('final logs restore parent source locations and parse bibliography warnings', () => {
   const messages = diagnostics('(./main.tex (./part/a.tex\nLaTeX Warning: Label missing on input line 7.\n)\nLaTeX Warning: Label missing on input line 11.\n)\n[320] Biber.pm:42> WARN - missing author\nWarning--empty year', 'main.tex')
   assert.deepEqual(messages.map(x => [x.file, x.line]), [['part/a.tex',7], ['main.tex',11], ['main.tex',undefined], ['main.tex',undefined]])
+})
+
+test('forward search accepts only complete bounded SyncTeX positions', () => {
+  assert.deepEqual(pdfLocation('Page:0\nx:0\ny:0\nPage:2\r\nx:12.25\r\ny:46\r\nh:20'), {page:2,x:12.25,y:46})
+  for (const bad of ['Page:1\nx:0\nPage:2\ny:3', 'Page:1\nx:NaN\ny:0', 'Page:3\nx:4\ny:-5', 'Page:3\nx:4\ny:1000001']) {
+    assert.equal(pdfLocation(bad), undefined)
+  }
+})
+
+test('forward search validates paths and positions before lookup', async () => {
+  const p = await (await request('', 'POST', {name:'Forward'})).json()
+  const url = base + '/' + p.id + '/synctex/view?'
+  for (const query of ['path=../main.tex&line=1', 'path=/main.tex&line=2', 'path=a&line=0', 'path=a&line=1&column=-1', 'path=a&line=1&line=2', 'path=a&line=2:3']) {
+    assert.equal((await fetch(url + query)).status, 400)
+  }
+  assert.equal((await fetch(url + 'path=main.tex&line=1')).status, 404)
 })
 
 test('inverse search rejects invalid page and coordinates', async () => {
@@ -190,13 +232,18 @@ test('inverse search retains nested input after failed rebuild and clears on ren
   const result = await (await request(url + '/compile','POST')).json()
   assert.ok(result.success, result.log)
   const expected = {path:'parts/text.tex', line:3}
+  const forward = base + url + '/synctex/view?path=parts/text.tex&line=3&column=2'
+  const target = await (await fetch(forward)).json()
+  assert.ok(target.page === 1 && target.x > 0 && target.y > 0, JSON.stringify(target))
   assert.deepEqual(await (await fetch(lookup)).json(), expected)
   await fetch(main, {method:'PUT',body:'\\badcommand'})
   assert.equal((await (await request(url + '/compile','POST')).json()).success, false)
+  assert.deepEqual(await (await fetch(forward)).json(), target)
   assert.deepEqual(await (await fetch(lookup)).json(), expected)
   await request(url, 'PATCH', {name:'Renamed'})
   await request('', 'POST', {name:p.name})
   assert.equal((await fetch(lookup)).status, 404)
+  assert.equal((await fetch(forward)).status, 404)
 })
 
 test('incremental compilation checks disk contents, dependencies and settings', {skip: !process.env.TEST_LATEX}, async () => {
@@ -316,6 +363,7 @@ test('auto engine honors main directives, reachable dependencies and literal exa
   assert.equal(detect('\\documentclass{local}', files), 'xelatex')
   assert.equal(detect('\\usepackage{unicode-math}\\input{a}', files), 'lualatex')
   assert.equal(detect('\\usepackage{polyglossia}'), 'xelatex')
+  assert.equal(detect('\\usepackage[english]{babel}\\babelfont{rm}{Times New Roman}'), 'xelatex')
   assert.equal(detect('\\setmainfont{Example}\\directlua{}'), 'lualatex')
 })
 
@@ -360,4 +408,45 @@ test('auto compilation tracks the actual engine through cache and manual changes
   await checkBuild('xelatex')
   await request(url, 'PATCH', {autoEngine:true})
   await checkBuild('pdflatex')
+})
+
+async function sourceZip(files) {
+  const {ZipFile} = await import('yazl')
+  const zip = new ZipFile()
+  for (const [file, contents, options] of files) zip.addBuffer(Buffer.from(contents), file, options)
+  zip.end()
+  const chunks = []
+  for await (const chunk of zip.outputStream) chunks.push(chunk)
+  return Buffer.concat(chunks)
+}
+const importZip = (name, body) => fetch(base + '/import?name=' + encodeURIComponent(name), {method:'POST', body})
+
+test('Overleaf ZIP import and source download preserve nested files and exclude editor metadata', async () => {
+  const files = [['chapter.tex','chapter'],['текст/paper.tex','\\documentclass{article}'],['figs/x.png',Buffer.alloc(100000, 179)]]
+  const zip = await sourceZip(files)
+  const response = await importZip('Статья', zip)
+  assert.equal(response.status, 201)
+  const p = await response.json()
+  assert.equal(p.mainFile, 'текст/paper.tex')
+  assert.equal((await importZip('Статья', zip)).status,409)
+  const archive = await fetch(base + '/' + p.id + '/archive')
+  assert.equal(archive.status, 200)
+  const copy = await importZip('copy', Buffer.from(await archive.arrayBuffer()))
+  assert.equal(copy.status,201)
+  for (const [file, contents] of files) assert.deepEqual(fs.readFileSync(path.join(dir,'copy',file)),Buffer.from(contents))
+})
+
+test('ZIP rejects traversal, symlinks, collisions, hidden files, corrupt data and cleans staging', async () => {
+  const main = ['main.tex','document',{compress:false}]
+  const corrupt = await sourceZip([main])
+  corrupt[corrupt.indexOf('document')] ^= 1
+  const traversal = await sourceZip([main,['aa/escape','x']])
+  traversal.write('..',traversal.lastIndexOf('aa/escape'))
+  const before = fs.readdirSync(dir)
+  for (const zip of [Buffer.from('bad'),corrupt,traversal,await sourceZip([main, main]),
+    await sourceZip([main,['.editor.json','{}']]),await sourceZip([main,['link','target',{mode:0o120777}]]),
+    await sourceZip([main,['Img/a','a'],['img/b','b']]),await sourceZip([main,['foo','x'],['foo/a','a']])]) {
+    assert.equal((await importZip('invalid',zip)).status,400)
+    assert.deepEqual(fs.readdirSync(dir),before)
+  }
 })

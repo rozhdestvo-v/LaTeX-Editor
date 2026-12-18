@@ -30,6 +30,8 @@ ENV NODE_ENV=production \
 
 COPY --from=build /app/client/dist/ ./client/dist/
 COPY --from=build /app/server/ ./server/
+COPY scripts/TimesNewRoman.fontspec /usr/share/texlive/texmf-dist/tex/latex/fontspec/
+RUN mktexlsr /usr/share/texlive/texmf-dist
 RUN mkdir -p /app/projects && chown node:node /app/projects
 USER node
 EXPOSE 3000

@@ -23,7 +23,7 @@ export function detectEngine(main: string, read: (file: string) => string | unde
     }
     const code = source.replace(/\\[%\\]|%[^\r\n]*|\\verb\*?([^a-zA-Z\s])[^\r\n]*?\1|\\begin\s*\{(verbatim\*?|Verbatim|lstlisting|minted|comment)\}[\s\S]*?\\end\s*\{\2\}/g, ' ')
     if (/\\(?:directlua|luadirect|latelua|luaexec)\b|\\begin\s*\{luacode\*?\}/.test(code)) return 'lualatex'
-    unicode ||= /\\(?:setmainfont|setsansfont|setmonofont|setmathfont|newfontfamily|fontspec|XeTeX[a-zA-Z]*)\b/.test(code)
+    unicode ||= /\\(?:setmainfont|setsansfont|setmonofont|setmathfont|newfontfamily|babelfont|fontspec|XeTeX[a-zA-Z]*)\b/.test(code)
     cyrillic ||= file.endsWith('.tex') && /[А-Яа-яЁё]/.test(code)
     for (const [, command, names] of code.matchAll(/\\(input|include|usepackage|RequirePackage|documentclass|LoadClass)\s*(?:\[[^\]]*\]\s*)?\{([^{}]+)\}/g)) {
       const ext = command === 'input' || command === 'include' ? '.tex'

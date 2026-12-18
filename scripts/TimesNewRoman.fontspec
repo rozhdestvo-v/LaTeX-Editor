@@ -1,0 +1,10 @@
+% Keep the installed family whenever available, including all four real faces.
+\IfFontExistsTF{Times New Roman}{}{%
+  \PackageWarningNoLine{fontspec}{Times New Roman unavailable. Using Liberation Serif}%
+  \defaultfontfeatures[Times New Roman]{
+    UprightFont = Liberation Serif,
+    BoldFont = Liberation Serif Bold,
+    ItalicFont = Liberation Serif Italic,
+    BoldItalicFont = Liberation Serif Bold Italic
+  }%
+}

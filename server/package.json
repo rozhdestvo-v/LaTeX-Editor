@@ -8,10 +8,16 @@
     "dev": "tsx watch src/index.ts",
     "test": "npm run build && node --test test/api.test.mjs"
   },
-  "dependencies": {"express": "^5.1.0"},
+  "dependencies": {
+    "express": "^5.1.0",
+    "yauzl": "^3.4.0",
+    "yazl": "^3.3.1"
+  },
   "devDependencies": {
     "@types/express": "^5.0.3",
     "@types/node": "^20.17.0",
+    "@types/yauzl": "^3.4.0",
+    "@types/yazl": "^3.3.1",
     "tsx": "^4.20.0",
     "typescript": "^5.8.3"
   }

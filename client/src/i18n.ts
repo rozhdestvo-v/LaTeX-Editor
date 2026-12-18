@@ -7,8 +7,20 @@ export const initialLanguage = (): Language => {
 }
 export const LanguageContext = createContext<Language>('en')
 export const ru: Record<string, string> = {
+  'Import from Overleaf (ZIP)': 'Импорт из Overleaf (ZIP)', 'Export to folder…': 'Экспорт в папку…',
+  'Download project (ZIP)': 'Скачать проект (ZIP)', 'Resize problems and logs': 'Изменить высоту панели проблем и журналов',
+  'Exporting…': 'Экспорт…', 'Saved to folder': 'Сохранено в папку',
+  'Insert': 'Вставить', 'Replace with': 'Заменить на',
+  'Check forced line breaks and rephrase short lines to reduce uneven spacing.': 'Проверьте принудительные переносы строк. Попробуйте переформулировать текст, чтобы уменьшить пробелы между словами.',
+  'Look for long words, URLs or formulas that extend into the margin.': 'Проверьте, не выходят ли длинные слова, ссылки или формулы за границу строки.',
+  'Check the command spelling and required packages.': 'Проверьте написание команды и подключённые пакеты.',
+  'Check matching environments and required packages.': 'Проверьте парность окружений и подключённые пакеты.',
+  'Check math delimiters and escape literal underscores.': 'Проверьте границы формулы и экранируйте подчёркивания в тексте.',
+  'Check the braces before this line.': 'Проверьте фигурные скобки перед этой строкой.',
+  'Check the citation key or label.': 'Проверьте ключ цитирования или метку ссылки.',
   'Blank': 'Пустой', 'Start with a minimal LaTeX document.': 'Минимальный документ LaTeX.',
   'Edit template': 'Редактировать шаблон', 'New template': 'Новый шаблон', 'Template name': 'Название шаблона', 'Template file': 'Файл шаблона', 'Remove file': 'Удалить файл',
+  'Description': 'Описание',
   'Article': 'Статья', 'Academic papers and short documents.': 'Научные статьи и короткие документы.',
   'Report': 'Отчёт', 'Chapters, sections and longer documents.': 'Главы, разделы и объёмные документы.',
   'Presentation': 'Презентация', 'Slide decks with Beamer.': 'Слайды с помощью Beamer.',
@@ -41,15 +53,24 @@ export const ru: Record<string, string> = {
   'Find': 'Найти', 'next': 'далее', 'previous': 'назад', 'all': 'все', 'match case': 'учёт регистра', 'regexp': 'рег. выражение', 'by word': 'целые слова',
   'replace': 'заменить', 'replace all': 'заменить все', 'close': 'закрыть', 'Go to line': 'Перейти к строке', 'go': 'перейти',
   'replaced match on line $': 'заменено совпадение в строке $', 'replaced $ matches': 'заменено совпадений: $', 'current match': 'текущее совпадение', 'on line': 'в строке',
+  'Toggle replace': 'Показать замену', 'Invalid regular expression': 'Неверное регулярное выражение',
+  'Search project': 'Поиск по проекту', 'Search project (Ctrl/Cmd + Shift + F)': 'Поиск по проекту (Ctrl/Cmd + Shift + F)',
+  'Matches': 'Совпадений', 'Files': 'Файлов', 'Showing first 500 matches': 'Первые 500 совпадений',
+  'No matches': 'Совпадений нет', 'Searching…': 'Поиск…', 'Find in project files': 'Поиск в файлах проекта', 'Loading files…': 'Загрузка файлов…',
+  'Search timed out': 'Превышено время поиска', 'Unable to search': 'Не удалось выполнить поиск',
+  'Document outline': 'Структура документа', 'No sections found': 'Разделов нет',
   'Folded lines': 'Свёрнуты строки', 'Unfolded lines': 'Развёрнуты строки', 'to': 'по', 'folded code': 'свёрнутый код', 'unfold': 'развернуть',
   'environment': 'окружение', 'fraction': 'дробь', 'section': 'раздел', 'Completions': 'Подсказки', 'Control character': 'Управляющий символ', 'Fold line': 'Свернуть строку', 'Unfold line': 'Развернуть строку',
 }
 const enErrors: Record<string, string> = {
+  'Экспорт прерван. В созданной папке могут быть не все файлы.': 'Export interrupted. The new folder may be incomplete.',
+  'Некорректный ZIP-архив': 'Invalid ZIP archive', 'Превышен лимит ZIP-архива': 'ZIP archive exceeds the allowed size or entry limit',
   'Некорректный путь': 'Invalid path', 'Недопустимый тип файла': 'Invalid file type', 'Недопустимое имя главного файла': 'Invalid main file name',
   'Некорректные настройки': 'Invalid settings', 'Проект не найден': 'Project not found', 'Повреждены настройки проекта': 'Project settings are corrupted',
   'Ошибка чтения проекта': 'Unable to read project', 'Такое имя уже занято': 'That name is already in use', 'Недопустимое имя проекта': 'Invalid project name',
   'Неизвестный шаблон': 'Unknown template', 'Главный файл не найден': 'Main file not found', 'Запрос с другого сайта запрещён': 'Cross-site request denied',
   'Некорректный шаблон': 'Invalid template', 'Некорректное название шаблона': 'Invalid template name',
+  'Некорректное описание шаблона': 'Invalid template description',
   'Маршрут не найден': 'Route not found', 'Файл не найден': 'File not found', 'Файл слишком большой': 'File is too large',
   'Неизвестная кодировка файла': 'Unsupported file encoding',
   'Не удалось выполнить операцию': 'Unable to complete operation', 'Сборка уже выполняется': 'Compilation is already running',
@@ -59,4 +80,3 @@ export const useTranslate = () => {
   const language = useContext(LanguageContext)
   return (message: string) => translate(language, message)
 }
-

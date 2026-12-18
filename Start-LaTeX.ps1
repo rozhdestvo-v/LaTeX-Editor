@@ -40,6 +40,17 @@ try {
         } while ($true)
     }
 
+    # Keep Windows fonts local and outside the Docker build context.
+    $fontDirectory = Join-Path $PSScriptRoot '.fonts'
+    New-Item -ItemType Directory -Path $fontDirectory -Force | Out-Null
+    foreach ($face in 'times.ttf', 'timesbd.ttf', 'timesi.ttf', 'timesbi.ttf') {
+        $source = Join-Path $env:WINDIR "Fonts\$face"
+        $target = Join-Path $fontDirectory $face
+        if ((Test-Path -LiteralPath $source) -and -not (Test-Path -LiteralPath $target)) {
+            Copy-Item -LiteralPath $source -Destination $target -ErrorAction Continue
+        }
+    }
+
     $compose = Start-Process -FilePath $dockerPath -ArgumentList 'compose', 'up', '-d', '--wait' `
         -WorkingDirectory $PSScriptRoot -WindowStyle Hidden -Wait -PassThru `
         -RedirectStandardOutput $startupLog -RedirectStandardError $errorLog

@@ -6,7 +6,8 @@ import { pipeline } from 'node:stream/promises'
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib'
 import { fileURLToPath } from 'node:url'
 import { check, create, HttpError, listProjects, listTemplates, project, resolveEntry, root, saveTemplate, tree, unused, update } from './projects.js'
-import { clear, compile, idle, inverseSearch, log, pdf, rawLog } from './compile.js'
+import { clear, compile, forwardSearch, idle, inverseSearch, log, pdf, rawLog } from './compile.js'
+import { importProject, downloadArchive } from './archive.js'
 
 const app = express()
 app.disable('x-powered-by')
@@ -45,6 +46,11 @@ app.put(route + '/file', async (req, res) => {
 app.get('/api/templates', (_req, res) => res.json(listTemplates()))
 app.post('/api/templates', express.json({limit:'4mb'}), (req,res) => res.status(201).json(saveTemplate(req.body)))
 app.put('/api/templates/:id', express.json({limit:'4mb'}), (req,res) => res.json(saveTemplate(req.body, req.params.id)))
+app.post('/api/projects/import', async (req, res) => {
+  check(typeof req.query.name === 'string')
+  res.status(201).json(await importProject(req.query.name, req))
+})
+app.get(route + '/archive', (req, res) => downloadArchive(project(req.params.id), res))
 app.use(express.json())
 app.get('/api/projects', (_req, res) => res.json(listProjects()))
 app.post('/api/projects', (req, res) => res.status(201).json(create(req.body?.name, req.body?.template)))
@@ -110,6 +116,14 @@ app.get(route + '/log/raw', (req, res) => {
 app.get(route + '/pdf', (req, res) => {
   const p = project(req.params.id)
   res.type('pdf').sendFile(pdf(p.id))
+})
+app.get(route + '/synctex/view', async (req, res) => {
+  const {path: file, line, column = '1'} = req.query
+  const position = (value: unknown) => typeof value === 'string' && /^[1-9]\d{0,7}$/.test(value)
+  check(typeof file === 'string' && position(line) && position(column), 'Некорректная позиция в исходном файле')
+  const location = await forwardSearch(project(req.params.id), file, Number(line), Number(column))
+  if (!location) throw new HttpError(404, 'Не удалось найти позицию в PDF')
+  res.json(location)
 })
 app.get(route + '/synctex', async (req, res) => {
   const {page, x, y} = req.query

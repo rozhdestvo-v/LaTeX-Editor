@@ -229,16 +229,39 @@ function sourcePath(temp: string, input: string) {
   return path.relative(temp, path.resolve(temp, input)).split(path.sep).join('/')
 }
 
+async function syncTeX(args: string[]) {
+  const result = await promisify(execFile)('synctex', args, {
+    timeout: 5000, windowsHide: true, maxBuffer: 256 * 1024,
+    env: {PATH: process.env.PATH, SystemRoot: process.env.SystemRoot}
+  }).catch(() => undefined)
+  return result?.stdout
+}
+
+export function pdfLocation(output: string) {
+  for (const match of output.matchAll(/^Page:(\d+)\r?\nx:(-?\d+(?:\.\d+)?)\r?\ny:(-?\d+(?:\.\d+)?)\r?$/gm)) {
+    const [page, x, y] = match.slice(1).map(Number)
+    if (page > 0 && [page, x, y].every(n => n >= 0 && n <= 1_000_000)) return {page, x, y}
+  }
+}
+
+export async function forwardSearch(project: Project, file: string, line: number, column: number) {
+  const {id} = project
+  const current = resolveEntry(path.join(root, project.name), file)
+  const snapshot = snapshots.get(id)
+  if (!snapshot?.sources.has(file) || !fs.statSync(current, {throwIfNoEntry: false})?.isFile()) return
+  // The build directory may have been discarded. Its name still identifies the input in the saved SyncTeX map.
+  const input = path.join(snapshot.temp, file)
+  const output = await syncTeX(['view', '-i', [line, column, input].join(':'), '-o', pdf(id)])
+  if (output && snapshots.get(id) === snapshot) return pdfLocation(output)
+}
+
 export async function inverseSearch(project: Project, page: number, x: number, y: number) {
   const {id} = project
   const snapshot = snapshots.get(id)
   if (!snapshot) return
-  const result = await promisify(execFile)('synctex', ['edit', '-o', `${page}:${x}:${y}:${pdf(id)}`], {
-    timeout: 5000, windowsHide: true, maxBuffer: 256 * 1024,
-    env: {PATH: process.env.PATH, SystemRoot: process.env.SystemRoot}
-  }).catch(() => undefined)
+  const result = await syncTeX(['edit', '-o', [page, x, y, pdf(id)].join(':')])
   if (!result || snapshots.get(id) !== snapshot) return
-  for (const match of result.stdout.matchAll(/^Input:([^\r\n]+)\r?\nLine:(\d+)\r?$/gm)) {
+  for (const match of result.matchAll(/^Input:([^\r\n]+)\r?\nLine:(\d+)\r?$/gm)) {
     const file = sourcePath(snapshot.temp, match[1])
     const line = Number(match[2])
     if (!snapshot.sources.has(file) || !Number.isSafeInteger(line) || line < 1) continue

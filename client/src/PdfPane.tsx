@@ -9,6 +9,7 @@ import './panes.css'
 GlobalWorkerOptions.workerSrc = workerUrl
 
 type Props = {
+  jump?: {path: string; line: number; column: number; revision: number; projectId: string}
   url: string | null
   revision: number
   projectId: string
@@ -67,7 +68,7 @@ function PdfPage({ page, width, onSource }: { page: PDFPageProxy; width: number;
   </div>
 }
 
-export default function PdfPane({ url, revision, projectId, theme, compileControls }: Props) {
+export default function PdfPane({ url, revision, projectId, theme, compileControls, jump }: Props) {
   const t = useTranslate()
   const scroll = useRef<HTMLDivElement>(null)
   const documentRef = useRef<PDFDocumentProxy | null>(null)
@@ -87,6 +88,46 @@ export default function PdfPane({ url, revision, projectId, theme, compileContro
   useEffect(() => {
     return () => sourceRequest.current?.abort()
   }, [projectId, revision, url])
+
+  useEffect(() => {
+    if (!jump || jump.projectId !== projectId || jump.revision !== revision ||
+        readyRevision.current !== revision || useWorkspace.getState().compiling) return
+    sourceRequest.current?.abort()
+    const controller = new AbortController()
+    sourceRequest.current = controller
+    const query = new URLSearchParams({path: jump.path, line: String(jump.line), column: String(jump.column)})
+    let marker: HTMLSpanElement | undefined
+    let timer: number | undefined
+    void fetch(base(projectId) + '/synctex/view?' + query, {signal: controller.signal}).then(async response => {
+      if (!response.ok) return
+      const {page, x, y} = await response.json()
+      const state = useWorkspace.getState()
+      if (controller.signal.aborted || state.compiling || state.active !== jump.path || state.project?.id !== projectId ||
+          state.revision !== revision || !Number.isInteger(page) || !Number.isFinite(x) || !Number.isFinite(y)) return
+      const pdfPage = pages[page - 1]
+      const element = scroll.current
+      const box = element?.querySelector<HTMLElement>('[data-page="' + page + '"]')
+      if (!pdfPage || !box || !element) return
+      const viewport = pdfPage.getViewport({scale: 1})
+      const [px, py] = viewport.convertToViewportPoint(pdfPage.view[0] + x, pdfPage.view[3] - y)
+      if (px < 0 || py < 0 || px > viewport.width || py > viewport.height) return
+      marker = document.createElement('span')
+      marker.className = 'pdf-location'
+      marker.style.left = 100 * px / viewport.width + '%'
+      marker.style.top = 100 * py / viewport.height + '%'
+      box.append(marker)
+      const bounds = element.getBoundingClientRect()
+      const rect = box.getBoundingClientRect()
+      element.scrollTop += rect.top - bounds.top + py / viewport.height * rect.height - element.clientHeight / 3
+      element.scrollLeft += rect.left - bounds.left + px / viewport.width * rect.width - element.clientWidth / 2
+      timer = window.setTimeout(() => marker?.remove(), 1700)
+    }).catch(() => undefined)
+    return () => {
+      controller.abort()
+      window.clearTimeout(timer)
+      marker?.remove()
+    }
+  }, [jump, projectId, revision])
 
   function navigateSource(page: number, x: number, y: number) {
     if (readyRevision.current !== revision || useWorkspace.getState().compiling) return

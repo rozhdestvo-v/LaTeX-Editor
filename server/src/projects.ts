@@ -114,19 +114,29 @@ export function unused(target: string) {
   if (fs.lstatSync(target, {throwIfNoEntry: false})) throw new HttpError(409, 'Такое имя уже занято')
 }
 
-function projectFolder(name: unknown) {
+export function projectFolder(name: unknown) {
   check(typeof name === 'string' && validName(name), 'Недопустимое имя проекта')
   return resolveEntry(root, name)
 }
 
-type Template = {id: string, name: string | null, files: {path:string, content:string}[]}
+export function publishImport(name: string, staged: string, mainFile: string) {
+  const folder = projectFolder(name)
+  const config = settings({...defaults, mainFile})
+  writeFile(path.join(staged, metadata), JSON.stringify(config))
+  unused(folder)
+  fs.renameSync(staged, folder)
+  return {id:encode(name), name, ...config}
+}
+
+type Template = {mainFile: string, id: string, name: string | null, description: string | null, files: {path:string, content:string}[]}
 const templateFolder = path.join(root, '.templates')
 const templateId = (id: string) => Object.hasOwn(templates, id) || /^custom-[a-f0-9-]{36}$/.test(id)
 
 function templateData(id: string, data: unknown): Template {
   check(data && typeof data === 'object', 'Некорректный шаблон')
-  const {name, files} = data as Template
+  const {name, description, files, mainFile = defaults.mainFile} = data as Template
   check((name === null && Object.hasOwn(templates,id)) || (typeof name === 'string' && name.trim() && name.length <= 120), 'Некорректное название шаблона')
+  check(description == null || (typeof description === 'string' && description.length <= 280), 'Некорректное описание шаблона')
   check(Array.isArray(files) && files.length > 0 && files.length <= 100, 'Некорректный шаблон')
   const paths = new Set<string>()
   for (const file of files) {
@@ -136,8 +146,9 @@ function templateData(id: string, data: unknown): Template {
     check(![...paths].some(existing => key === existing || key.startsWith(existing + '/') || existing.startsWith(key + '/')), 'Такое имя уже занято')
     paths.add(key)
   }
-  check(files.some(file => file.path === 'main.tex'), 'Главный файл не найден')
-  return {id, name: name?.trim() ?? null, files: files.map(({path,content}) => ({path,content}))}
+  settings({...defaults, mainFile})
+  check(files.some(file => file.path === mainFile), 'Главный файл не найден')
+  return {id, mainFile, name: name?.trim() ?? null, description: description?.trim() ?? null, files: files.map(({path,content}) => ({path,content}))}
 }
 
 function templateDirectory() {
@@ -155,7 +166,7 @@ function getTemplate(id: string): Template {
   check(Object.hasOwn(templates,id), 'Неизвестный шаблон')
   const files = [{path:'main.tex', content:templates[id as keyof typeof templates]}]
   if (id === 'russian') files.push({path:'references.bib',content:bibliography})
-  return {id,name:null,files}
+  return {id,name:null,description:null,mainFile:defaults.mainFile,files}
 }
 
 export function listTemplates() {
@@ -184,7 +195,7 @@ export function create(name: string, template: string = 'blank') {
   fs.mkdirSync(folder)
   try {
     for (const file of source.files) writeFile(path.join(folder, file.path), file.content)
-    writeFile(path.join(folder, metadata), JSON.stringify(defaults))
+    writeFile(path.join(folder, metadata), JSON.stringify({...defaults, mainFile:source.mainFile}))
     return project(encode(name))
   } catch (error) {
     fs.rmSync(folder, {recursive: true, force: true})

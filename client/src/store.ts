@@ -7,7 +7,7 @@ export type FileNode = { name: string; path: string; type: 'file' | 'directory';
 export type Diagnostic = { severity: 'error' | 'warning'; message: string; file?: string; line?: number };
 export type CompileResult = { success: boolean; diagnostics: Diagnostic[]; log: string; logAvailable: boolean; logTruncated: boolean; pdfAvailable: boolean; cacheHit?: boolean; engine?: Engine };
 type Tab = { path: string; content?: string };
-type State = { projects: Project[]; project: Project | null; tree: FileNode[]; tabs: Tab[]; active: string; result: CompileResult | null; diagnosticsCurrent: boolean; revision: number; compiling: boolean; saving: number; unsaved:boolean; error: string; jump?: {line:number;column?:number;token:number} };
+type State = { projects: Project[]; project: Project | null; tree: FileNode[]; tabs: Tab[]; active: string; result: CompileResult | null; diagnosticsCurrent: boolean; revision: number; compiling: boolean; saving: number; unsaved:boolean; error: string; jump?: {line:number;column?:number;length?:number;token:number} };
 
 export const useWorkspace = create<State>(() => ({
   projects: [], project: null, tree: [], tabs: [], active: '', result: null, diagnosticsCurrent: false, revision: 0, compiling: false, saving: 0, unsaved:false, error: '',
@@ -82,18 +82,18 @@ export function edit(path: string, content: string) {
     autoTimer = window.setTimeout(auto,1400);
   }
 }
-export async function open(path: string, line?: number, column?: number, stillCurrent = () => true) {
+export async function open(path: string, line?: number, column?: number, stillCurrent = () => true, length?: number) {
   const id = state().project?.id;
   if (!id || !stillCurrent()) return;
   if (state().tabs.some(t => t.path === path)) {
-    set({active:path, jump: line ? {line,column,token:Date.now()} : undefined});
+    set({active:path, jump: line ? {line,column,length,token:Date.now()} : undefined});
     return;
   }
   await flush(id);
   const content = isText(path) ? await (await request(fileUrl(id,path))).text() : undefined;
   if (state().project?.id === id && stillCurrent()) set(s => ({
     tabs: s.tabs.some(t=>t.path===path) ? s.tabs : [...s.tabs,{path,content}], active:path,
-    jump: line ? {line,column,token:Date.now()} : undefined,
+    jump: line ? {line,column,length,token:Date.now()} : undefined,
   }));
 }
 export function close(path: string) {
@@ -128,6 +128,66 @@ export async function createProject(name: string, template: string) {
   const project = await json<Project>('/api/projects',body('POST',{name,template}));
   set(s=>({projects:[...s.projects,project]}));
   await select(project);
+}
+export async function importProject(name: string, file: File) {
+  const project = await json<Project>('/api/projects/import?name='+encodeURIComponent(name), {method:'POST',body:file});
+  set(s=>({projects:[...s.projects,project]}));
+  await select(project);
+}
+
+const pickDirectory = (window as Window & {
+  showDirectoryPicker?: (options:{mode:'readwrite'})=>Promise<FileSystemDirectoryHandle>
+}).showDirectoryPicker?.bind(window);
+export const supportsFolderExport = !!pickDirectory;
+
+async function ensureAbsent(parent:FileSystemDirectoryHandle, name:string) {
+  try { await parent.getFileHandle(name); }
+  catch(error) {
+    if(error instanceof DOMException && error.name==='NotFoundError') return;
+    if(!(error instanceof DOMException && error.name==='TypeMismatchError')) throw error;
+  }
+  throw new Error('Такое имя уже занято');
+}
+
+export async function exportProject(project:Project, toFolder=false) {
+  let parent:FileSystemDirectoryHandle|undefined;
+  if(toFolder && pickDirectory) {
+    try { parent = await pickDirectory({mode:'readwrite'}); }
+    catch(error) {
+      if(error instanceof DOMException && error.name==='AbortError') return;
+      throw error;
+    }
+  }
+  await flush(project.id);
+  if([...pending.values()].some(p=>p.id===project.id)) await flush(project.id);
+  if(!parent) {
+    const link = document.createElement('a');
+    link.href = base(project.id)+'/archive';
+    link.download = project.name+'.zip';
+    link.click();
+    return;
+  }
+  async function copy(dir:FileSystemDirectoryHandle, nodes:FileNode[]) {
+    for(const node of nodes) {
+      await ensureAbsent(dir,node.name);
+      if(node.type==='directory') {
+        await copy(await dir.getDirectoryHandle(node.name,{create:true}),node.children||[]);
+      } else {
+        const {body} = await request(fileUrl(project.id,node.path));
+        if(!body) throw new Error('Не удалось выполнить операцию');
+        const file = await dir.getFileHandle(node.name,{create:true});
+        await body.pipeTo(await file.createWritable());
+      }
+    }
+  }
+  const nodes = await json<FileNode[]>(base(project.id)+'/tree');
+  await ensureAbsent(parent,project.name);
+  const folder = await parent.getDirectoryHandle(project.name,{create:true});
+  try { await copy(folder,nodes); }
+  catch(error) {
+    throw new Error('Экспорт прерван. В созданной папке могут быть не все файлы.', {cause:error});
+  }
+  return project.name;
 }
 export async function updateProject(update: Partial<Project>) {
   const id = state().project?.id;
@@ -223,7 +283,3 @@ export async function compile(force = false) {
 window.addEventListener('beforeunload',event=>{
   if(pending.size || state().saving) { event.preventDefault(); event.returnValue=''; }
 });
-
-
-
-

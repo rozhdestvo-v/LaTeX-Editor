@@ -12,6 +12,14 @@
 }
 .source-editor .cm-lintRange-error { --diagnostic-color: var(--error); }
 .source-editor .cm-lintRange-warning { --diagnostic-color: var(--warning); }
+.source-editor .cm-editor .cm-tooltip:has(.cm-tooltip-lint),
+.source-editor .cm-editor .cm-tooltip.cm-tooltip-lint {
+  max-width: min(36rem, 100%); overflow: auto; background: var(--surface);
+  color: var(--text); border: 1px solid var(--border); border-radius: 6px; box-shadow: var(--shadow);
+}
+.source-editor .cm-tooltip-lint .cm-diagnostic { white-space: pre-wrap; overflow-wrap: anywhere; padding: 6px 9px; }
+.source-editor .cm-diagnosticAction { margin: 4px 0 2px 6px; background: var(--accent); color: white; border-radius: 5px; padding: 3px 7px; }
+.source-editor .cm-diagnosticSource { color: var(--muted); font-size: .95em; }
 .source-editor .cm-editor.cm-focused { outline: none; }
 .pdf-pane { height: 100%; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
 .pdf-toolbar { display: flex; align-items: center; justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; gap: 5px; padding: 4px 8px; min-height: 32px; background: var(--surface); flex-shrink: 0; border-bottom: 1px solid var(--border, #d6dae0); font-size: 12px; }
@@ -28,6 +36,14 @@
 .pdf-pane.dark .pdf-scroll { background: #17191e; }
 .pdf-page { display: block; position: relative; background: white; margin: 0 auto 18px; box-shadow: 0 2px 6px #0002; }
 .pdf-page canvas { display: block; }
+.pdf-location {
+  position: absolute; pointer-events: none; transform: translate(-50%, -50%);
+  width: 30px; height: 22px; background: #ffce4780; border: 2px solid #ca8100; border-radius: 6px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pdf-location { animation: pdf-location-fade 1.65s both; }
+  @keyframes pdf-location-fade { 65% { opacity: 1 } to { opacity: 0 } }
+}
 .pdf-page-error { position: absolute; inset: 20px; color: var(--error); font-size: 12px; }
 .pdf-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; height: 100%; color: #6b7280; text-align: center; font-size: 13px; }
 .pdf-pane.dark .pdf-empty { color: #a4adbb; }
@@ -38,3 +54,21 @@
 
 .pdf-toolbar .compile-group { flex-shrink: 0; gap: 3px; }
 .pdf-toolbar .pdf-download { flex-shrink: 0; }
+
+/* CodeMirror search controls follow the surrounding editor palette and stay compact at narrow splits. */
+.source-editor .cm-panels { color: var(--text); background: var(--surface); border-color: var(--border); }
+.source-editor .cm-panels-top { border-bottom: 1px solid var(--border); }
+.source-editor .studio-find { padding: 6px 8px; font: 12px/1.4 Inter, system-ui, sans-serif; color: var(--text); }
+.source-editor .find-row { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+.source-editor .find-row[hidden] { display: none; }
+.source-editor .find-row + .find-row { margin-top: 5px; padding-left: 27px; }
+.source-editor .studio-find .find-input { flex: 1 1 90px; width: auto; min-width: 70px; height: 27px; padding: 3px 8px; background: var(--subtle); border: 1px solid var(--border); border-radius: 4px; color: var(--text); }
+.source-editor .studio-find button { position: static; flex: 0 0 24px; width: 24px; height: 25px; padding: 0; border: 1px solid transparent; border-radius: 4px; color: var(--muted); font: 600 13px/1 system-ui; background: transparent; }
+.source-editor .studio-find button:hover:not(:disabled), .search-option:hover { background: var(--hover); color: var(--text); }
+.source-editor .studio-find button[aria-pressed=true], .search-option[aria-pressed=true] { border-color: var(--accent); background: var(--accent-bg); color: var(--accent-text); }
+.source-editor .studio-find button:disabled { opacity: .4; }
+.source-editor .studio-find input[aria-invalid=true] { border-color: var(--error); }
+.find-error { color: var(--error); font-size: 11px; }
+.find-error:empty { display: none; }
+.source-editor .find-count { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 20px; text-align: center; }
+.source-editor .find-count:empty { display: none; }
