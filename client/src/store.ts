@@ -5,12 +5,18 @@ export type Engine = 'xelatex' | 'pdflatex' | 'lualatex' | 'latex';
 export type Project = { id: string; name: string; mainFile: string; engine: Engine; autoEngine: boolean; autoCompile: boolean };
 export type FileNode = { name: string; path: string; type: 'file' | 'directory'; children?: FileNode[] };
 export type Diagnostic = { severity: 'error' | 'warning'; message: string; file?: string; line?: number };
-export type CompileResult = { success: boolean; diagnostics: Diagnostic[]; log: string; logAvailable: boolean; logTruncated: boolean; pdfAvailable: boolean; cacheHit?: boolean; engine?: Engine };
+export type CompileResult = { success: boolean; diagnostics: Diagnostic[]; log: string; logAvailable: boolean; logTruncated: boolean; pdfAvailable: boolean; cacheHit?: boolean; durationMs?: number; builds?: number; hits?: number; engine?: Engine };
 type Tab = { path: string; content?: string };
-type State = { projects: Project[]; project: Project | null; tree: FileNode[]; tabs: Tab[]; active: string; result: CompileResult | null; diagnosticsCurrent: boolean; revision: number; compiling: boolean; saving: number; unsaved:boolean; error: string; jump?: {line:number;column?:number;length?:number;token:number} };
+export type LogMode = 'errors' | 'warnings' | 'manual';
+const savedMode = localStorage.getItem('latex.logMode');
+export const autoCompileDelays = [500, 1000, 1400, 2000];
+const savedDelay = Number(localStorage.getItem('latex.autoCompileDelay'));
+type State = { autoCompileDelay: number; logMode: LogMode; logOpen: boolean; projects: Project[]; project: Project | null; tree: FileNode[]; tabs: Tab[]; active: string; result: CompileResult | null; diagnosticsCurrent: boolean; revision: number; compiling: boolean; saving: number; unsaved:boolean; error: string; jump?: {line:number;column?:number;length?:number;token:number} };
 
 export const useWorkspace = create<State>(() => ({
-  projects: [], project: null, tree: [], tabs: [], active: '', result: null, diagnosticsCurrent: false, revision: 0, compiling: false, saving: 0, unsaved:false, error: '',
+  autoCompileDelay: autoCompileDelays.includes(savedDelay) ? savedDelay : autoCompileDelays[0],
+  logMode: savedMode === 'warnings' || savedMode === 'manual' ? savedMode : 'errors',
+  logOpen: false, projects: [], project: null, tree: [], tabs: [], active: '', result: null, diagnosticsCurrent: false, revision: 0, compiling: false, saving: 0, unsaved:false, error: '',
 }));
 
 const state = useWorkspace.getState;
@@ -49,7 +55,7 @@ function invalidateDiagnostics() {
 }
 const key = (id: string, path: string) => id + '\0' + path;
 
-async function flush(id?: string) {
+export async function flush(id?: string) {
   const writes = [...pending.entries()].filter(([, p]) => !id || p.id === id);
   writes.forEach(([k,p]) => { window.clearTimeout(p.timer); pending.delete(k); });
   const task = saveChain.then(async () => {
@@ -64,23 +70,39 @@ async function flush(id?: string) {
   try { await task; }
   finally { set(s => ({saving: s.saving - writes.length,unsaved:pending.size>0})); }
 }
-export function edit(path: string, content: string) {
+export function edit(path: string, content: string, saved = false) {
   const id = state().project?.id;
   if (!id) return;
   invalidateDiagnostics();
-  set(s => ({tabs: s.tabs.map(t => t.path === path ? {...t,content} : t),unsaved:true}));
-  const k = key(id,path);
-  window.clearTimeout(pending.get(k)?.timer);
-  pending.set(k, {id,path,content,timer:window.setTimeout(() => {void flush(id).catch(report)}, 500)});
-  if (state().project?.autoCompile) {
-    window.clearTimeout(autoTimer);
-        const auto = () => {
-      if(state().project?.id!==id || !state().project?.autoCompile) return;
-      if(state().compiling) autoTimer=window.setTimeout(auto,500);
-      else void compile();
-    };
-    autoTimer = window.setTimeout(auto,1400);
+  set(s => ({tabs: s.tabs.map(t => t.path === path ? {...t,content} : t),unsaved:!saved || pending.size>0}));
+  if (!saved) {
+    const k = key(id,path);
+    window.clearTimeout(pending.get(k)?.timer);
+    pending.set(k, {id,path,content,timer:window.setTimeout(() => {void flush(id).catch(report)}, 500)});
   }
+  scheduleAutoCompile();
+}
+function cancelAutoCompile() {
+  window.clearTimeout(autoTimer);
+  autoTimer = undefined;
+}
+function scheduleAutoCompile() {
+  cancelAutoCompile();
+  const {project, autoCompileDelay} = state();
+  if (!project?.autoCompile) return;
+  const auto = () => {
+    autoTimer = undefined;
+    if (state().project?.id !== project.id || !state().project?.autoCompile) return;
+    if (state().compiling) autoTimer = window.setTimeout(auto,500);
+    else void compile(false, true);
+  };
+  autoTimer = window.setTimeout(auto,autoCompileDelay);
+}
+export function setAutoCompileDelay(delay: number) {
+  if (!autoCompileDelays.includes(delay)) return;
+  localStorage.setItem('latex.autoCompileDelay',String(delay));
+  set({autoCompileDelay:delay});
+  if (autoTimer !== undefined) scheduleAutoCompile();
 }
 export async function open(path: string, line?: number, column?: number, stillCurrent = () => true, length?: number) {
   const id = state().project?.id;
@@ -105,10 +127,10 @@ export function close(path: string) {
 let selection = 0;
 export async function select(project: Project) {
   const ticket = ++selection;
-  window.clearTimeout(autoTimer);
+  cancelAutoCompile();
   await flush(state().project?.id);
   if (ticket !== selection) return;
-  set({project,tree:[],tabs:[],active:'',result:null,diagnosticsCurrent:false,jump:undefined,compiling:false});
+  set({project,logOpen:false,tree:[],tabs:[],active:'',result:null,diagnosticsCurrent:false,jump:undefined,compiling:false});
   localStorage.setItem('latex.project',project.id);
   const [tree,result] = await Promise.all([
     json<FileNode[]>(base(project.id)+'/tree'),
@@ -194,6 +216,7 @@ export async function updateProject(update: Partial<Project>) {
   if (!id) return;
   if(update.name !== undefined) await flush(id);
   const project = await json<Project>(base(id),body('PATCH',update));
+  if (state().project?.id === id && !project.autoCompile) cancelAutoCompile();
   if(state().project?.id===id && (update.engine !== undefined || update.autoEngine !== undefined || update.mainFile !== undefined)) {
     invalidateDiagnostics();
   }
@@ -262,20 +285,29 @@ export async function upload(files: FileList | File[],directory='') {
   }
   await refresh(id);
 }
-export async function compile(force = false) {
+export async function compile(force = false, automatic = false) {
   const id = state().project?.id;
   if(!id || state().compiling) return;
-  window.clearTimeout(autoTimer);
+  cancelAutoCompile();
   const version = sourceVersion;
   const ticket = selection;
   set({compiling:true,error:'',diagnosticsCurrent:false});
   try {
     await flush(id);
+    if (ticket !== selection || state().project?.id !== id) return;
+    if (automatic && (version !== sourceVersion || !state().project?.autoCompile)) return;
+    // A concurrent autosave can put failed writes back in the queue while flush waits.
+    if (version === sourceVersion && [...pending.values()].some(p => p.id === id)) return;
     const result = await json<CompileResult>(base(id)+'/compile'+(force?'?force=1':''),{method:'POST'});
     if(state().project?.id===id && ticket===selection) {
       const diagnosticsCurrent = version===sourceVersion;
       if(diagnosticsCurrent) staleProjects.delete(id);
-      set({result,diagnosticsCurrent,revision:result.cacheHit&&state().result?.pdfAvailable?state().revision:Date.now()});
+      set(s=>({
+        result, diagnosticsCurrent,
+        logOpen: s.logOpen || (diagnosticsCurrent && s.logMode !== 'manual' &&
+          (!result.success || (s.logMode === 'warnings' && result.diagnostics.some(d=>d.severity==='warning')))),
+        revision: result.success && (!result.cacheHit || !s.result?.pdfAvailable) ? Date.now() : s.revision,
+      }));
     }
   } catch(error) { report(error); }
   finally { if(state().project?.id===id && ticket===selection) set({compiling:false}); }

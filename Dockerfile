@@ -7,6 +7,13 @@ RUN apt-get update \
         fonts-dejavu fonts-liberation fonts-noto-core fonts-texgyre fonts-freefont-ttf \
     && rm -rf /var/lib/apt/lists/*
 
+# Pre-generate common Cyrillic font metrics so isolated builds can reuse them.
+RUN mkdir -p /usr/local/share/texmf/fonts/tfm/local \
+    && for font in larm1200 larm1440 larm1728 lati1440 labx1200 labx1440 labx1728 latt1200 latt1440; do \
+        mktextfm --destdir /usr/local/share/texmf/fonts/tfm/local "$font" || exit 1; \
+    done \
+    && mktexlsr /usr/local/share/texmf
+
 FROM node:22.14.0-bookworm-slim AS build
 WORKDIR /app
 COPY client/package*.json client/

@@ -2,11 +2,10 @@ import { useTranslate } from './i18n'
 import { ChevronLeft, ChevronRight, Minus, Plus, Download, FileText } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { base, open, useWorkspace, flatten, isText } from './store'
-import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy, type PDFPageProxy } from 'pdfjs-dist'
+import { type PDFDocumentProxy, type PDFPageProxy } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import './panes.css'
 
-GlobalWorkerOptions.workerSrc = workerUrl
 
 type Props = {
   jump?: {path: string; line: number; column: number; revision: number; projectId: string}
@@ -213,17 +212,22 @@ export default function PdfPane({ url, revision, projectId, theme, compileContro
     setLoading(true)
     const requestUrl = url + (url.includes('?') ? '&' : '?') + 'v=' + encodeURIComponent(String(revision))
     const assetRoot = import.meta.env.BASE_URL + 'pdf-assets/'
-    const task = getDocument({
-      url: requestUrl,
-      cMapUrl: assetRoot + 'cmaps/',
-      cMapPacked: true,
-      standardFontDataUrl: assetRoot + 'standard_fonts/',
-      wasmUrl: assetRoot + 'wasm/',
-      iccUrl: assetRoot + 'iccs/',
-    })
     let active = true
     let retained = false
-    task.promise.then(async document => {
+    let task: import('pdfjs-dist').PDFDocumentLoadingTask | undefined
+    import('pdfjs-dist').then(async ({getDocument, GlobalWorkerOptions}) => {
+      if (!active) return
+      GlobalWorkerOptions.workerSrc = workerUrl
+      task = getDocument({
+        url: requestUrl,
+        cMapUrl: assetRoot + 'cmaps/',
+        cMapPacked: true,
+        standardFontDataUrl: assetRoot + 'standard_fonts/',
+        wasmUrl: assetRoot + 'wasm/',
+        iccUrl: assetRoot + 'iccs/',
+      })
+      const document = await task.promise
+      if (!active) return
       const loaded = await Promise.all(Array.from({ length: document.numPages }, (_, index) => document.getPage(index + 1)))
       if (!active) return
       const previous = documentRef.current
@@ -242,7 +246,7 @@ export default function PdfPane({ url, revision, projectId, theme, compileContro
     })
     return () => {
       active = false
-      if (!retained) task.destroy().catch(() => undefined)
+      if (!retained) task?.destroy().catch(() => undefined)
     }
   }, [url, revision, projectId])
 

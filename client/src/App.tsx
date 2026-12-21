@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent } from 'react';
-import { AlertCircle, AlertTriangle, BookOpen, Check, ChevronDown, ChevronRight, ChevronsUpDown, CircleDot, Download, Ellipsis, File, FileCode, FilePlus2, Folder, FolderOpen, FolderPlus, Image, Layers, Moon, PanelLeftClose, PanelLeftOpen, Plus, Play, Search, Settings2, Sun, Upload, X } from 'lucide-react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent } from 'react';
+import { History, AlertCircle, AlertTriangle, BookOpen, Check, ChevronDown, ChevronRight, ChevronsUpDown, CircleDot, Download, Ellipsis, File, FileCode, FilePlus2, Folder, FolderOpen, FolderPlus, Image, Layers, Moon, PanelLeftClose, PanelLeftOpen, Plus, Play, Search, Settings2, Sun, Upload, X } from 'lucide-react';
 import { LanguageContext, initialLanguage, translate, type Language } from './i18n';
-import EditorPane from './EditorPane';
+const EditorPane = lazy(()=>import('./EditorPane'));
+const HistoryDialog = lazy(()=>import('./HistoryDialog'));
 import PdfPane from './PdfPane';
-import NewProjectDialog from './NewProjectDialog';
+const NewProjectDialog = lazy(()=>import('./NewProjectDialog'));
 import { ProjectSearch, ProjectOutline } from './ProjectNavigation';
-import { importProject, exportProject, supportsFolderExport } from './store';
-import { add, base, close, compile, deleteProject, edit, fileUrl, flatten, isImage, isText, load, move, open, remove, report, select, updateProject, upload, useWorkspace, type FileNode, type Project } from './store';
+import { autoCompileDelays, setAutoCompileDelay, importProject, exportProject, supportsFolderExport } from './store';
+import { add, base, close, compile, deleteProject, edit, fileUrl, flatten, isImage, isText, load, move, open, remove, report, select, updateProject, upload, useWorkspace, type LogMode, type FileNode, type Project } from './store';
 
 const nameOf = (path: string) => path.split('/').pop() || path;
 const join = (dir: string,name:string) => dir ? dir+'/'+name : name;
@@ -30,7 +31,7 @@ export default function App() {
   const [language,setLanguage] = useState<Language>(initialLanguage);
   const t = (message: string) => translate(language,message);
   useEffect(()=>{document.documentElement.lang=language;localStorage.setItem('latex.language',language)},[language]);
-  const {projects,project,tree,tabs,active,result,diagnosticsCurrent,revision,compiling,saving,unsaved,error,jump} = useWorkspace();
+  const {projects,project,tree,tabs,active,result,autoCompileDelay,logMode,logOpen,diagnosticsCurrent,revision,compiling,saving,unsaved,error,jump} = useWorkspace();
   const [theme,setTheme] = useState<'light'|'dark'>(()=>localStorage.getItem('latex.theme')==='dark'?'dark':'light');
   const [projectMenu,setProjectMenu] = useState(false);
   const projectWrap = useRef<HTMLDivElement>(null);
@@ -42,12 +43,12 @@ export default function App() {
     document.addEventListener('click',closeOutside,true);
     return ()=>document.removeEventListener('click',closeOutside,true);
   },[projectMenu]);
+  const [historyOpen,setHistoryOpen] = useState(false);
   const [settings,setSettings] = useState(false);
   const [modal,setModal] = useState(false);
   const [expanded,setExpanded] = useState<Set<string>>(new Set());
   const [context,setContext] = useState<{x:number;y:number;node?:FileNode}|null>(null);
   const [input,setInput] = useState<{title:string;value:string;action:(value:string)=>Promise<unknown>}|null>(null);
-  const [logOpen,setLogOpen] = useState(false);
   const editorColumn = useRef<HTMLElement>(null);
   const [logHeight,setLogHeight] = useState(()=>savedSize('latex.logHeight',165,80,window.innerHeight));
   const [maxHeight,setMaxHeight] = useState(165);
@@ -76,9 +77,13 @@ export default function App() {
   const [loadingResources,setLoadingResources] = useState(false);
   const [searchOpen,setSearchOpen] = useState(false);
   const [searchFocus,setSearchFocus] = useState(0);
-  const sources = useMemo(() => flatten(tree).filter(n=>n.type==='file').map(n=>({
-    path:n.path, content:tabs.find(t=>t.path===n.path)?.content??resources[n.path]
-  })),[tree,tabs,resources]);
+  const projectFiles = useMemo(() => flatten(tree).filter(n=>n.type==='file'), [tree]);
+  const sources = useMemo(() => {
+    const openFiles = new Map(tabs.map(tab=>[tab.path,tab.content]));
+    return projectFiles.map(n=>({
+      path:n.path, content:openFiles.get(n.path)??resources[n.path]
+    }));
+  },[projectFiles,tabs,resources]);
   const textSources = useMemo(() => sources.filter(source=>isText(source.path)),[sources]);
   function showSearch() { setExplorerOpen(true); setSearchOpen(true); setSearchFocus(value=>value+1); }
   const uploadInput = useRef<HTMLInputElement>(null);
@@ -106,13 +111,12 @@ export default function App() {
 
   useEffect(()=>{ run(load()); },[]);
   useEffect(()=>{document.documentElement.dataset.theme=theme; localStorage.setItem('latex.theme',theme)},[theme]);
-  useEffect(()=>{setExpanded(new Set());setLogOpen(false);setSettings(false)},[project?.id]);
-  useEffect(()=>{if(!result?.cacheHit&&(errors || warnings)) setLogOpen(true)},[result]);
+  useEffect(()=>{setExpanded(new Set());setSettings(false)},[project?.id]);
   useEffect(()=>{
     if(!project)return;
     const controller=new AbortController();
     setResources({});
-    const files=flatten(tree).filter(n=>n.type==='file'&&isText(n.path));
+    const files=projectFiles.filter(n=>isText(n.path));
     setLoadingResources(Boolean(files.length));
     Promise.all(files.map(async node=>{
       try {
@@ -126,9 +130,10 @@ export default function App() {
       setLoadingResources(false);
     });
     return ()=>controller.abort();
-  },[tree,project?.id]);
+  },[projectFiles,project?.id]);
   useEffect(()=>{
     const keydown=(event: KeyboardEvent)=>{
+      if(document.querySelector("dialog[open]")) return;
       if((event.ctrlKey||event.metaKey)&&event.shiftKey&&event.key.toLowerCase()==='f'&&!modal){
         event.preventDefault();event.stopPropagation(); if(!event.repeat)showSearch();
       }
@@ -223,8 +228,16 @@ export default function App() {
         <button className="icon-btn settings-toggle" title={t('Project settings')} onClick={()=>setSettings(!settings)} aria-expanded={settings}><Settings2 size={18}/></button>
         {settings&&<div className="popover settings-popover"><h3>{t('Project settings')}</h3>
           
-          <label>{t('Main document')}<select value={project.mainFile} onChange={e=>run(updateProject({mainFile:e.target.value}))}>{!flatten(tree).some(n=>n.path===project.mainFile)&&<option>{project.mainFile}</option>}{flatten(tree).filter(n=>n.type==='file'&&n.path.endsWith('.tex')).map(n=><option key={n.path}>{n.path}</option>)}</select></label>
+          <label>{t('Main document')}<select value={project.mainFile} onChange={e=>run(updateProject({mainFile:e.target.value}))}>{!projectFiles.some(n=>n.path===project.mainFile)&&<option>{project.mainFile}</option>}{projectFiles.filter(n=>n.path.endsWith('.tex')).map(n=><option key={n.path}>{n.path}</option>)}</select></label>
           <label className="toggle-label"><span>{t('Auto compile')}</span><input type="checkbox" checked={project.autoCompile} onChange={e=>run(updateProject({autoCompile:e.target.checked}))}/></label>
+          {project.autoCompile && <label>{t('Auto compile delay')}<select value={autoCompileDelay} onChange={event=>setAutoCompileDelay(Number(event.target.value))}>
+            {autoCompileDelays.map(delay=><option key={delay} value={delay}>{delay} {t('ms')}</option>)}
+          </select></label>}
+          <label>{t('Open log')}<select value={logMode} onChange={event=>{
+            const mode = event.target.value as LogMode;
+            localStorage.setItem('latex.logMode',mode);
+            useWorkspace.setState({logMode:mode});
+          }}><option value="errors">{t('On failure')}</option><option value="warnings">{t('On failure or warnings')}</option><option value="manual">{t('Manually')}</option></select></label>
           <button disabled={compiling} onClick={()=>{setSettings(false);run(compile(true))}}>{t('Compile from scratch')}</button>
           <div className="menu-divider"/><button onClick={()=>{setSettings(false);setInput({title:t('Rename project'),value:project.name,action:v=>updateProject({name:v})})}}>{t('Rename project')}</button>
           <button className="danger" onClick={()=>{if(window.confirm(t('Delete this project and all its files?')))run(deleteProject())}}>{t('Delete project')}</button>
@@ -245,14 +258,15 @@ export default function App() {
         <div className="editor-header">
         <div className="tabs" role="tablist">{tabs.map(tab=><div key={tab.path} className={'tab '+(tab.path===active?'active':'')}><button role="tab" aria-selected={tab.path===active} title={tab.path} onClick={()=>run(open(tab.path))}><FileIcon path={tab.path}/><span className="ellipsis">{nameOf(tab.path)}</span></button><button className="tab-close" title={t('Close tab')} onClick={()=>close(tab.path)}><X size={14}/></button></div>)}</div>
         <div className="breadcrumb" title={active}>{active?active.split('/').map((part,i)=><span key={i}>{i>0&&<ChevronRight size={12}/>} {part}</span>):t('Source editor')}</div>
+        {editorTab?.content!==undefined&&<button className="icon-btn history-btn" title={t('Version history')} aria-label={t('Version history')} onClick={()=>setHistoryOpen(true)}><History size={16}/></button>}
         </div>
-        <div className="editor-body">{editorTab?isText(active)?<EditorPane key={project.id+":"+active} path={active} value={editorTab.content||''} onChange={v=>{edit(active,v);setResources(old=>({...old,[active]:v}))}} theme={theme} fontSize={editorZoom} setFontSize={setEditorZoom} resources={sources} onPdf={(line,column)=>setPdfJump({path:active,line,column,revision,projectId:project.id})} diagnostics={diagnosticsCurrent ? result?.diagnostics : undefined} jump={jump}/>:<div className="asset-preview">{isImage(active)&&<img alt={nameOf(active)} src={fileUrl(project.id,active)}/>}<File size={24}/><span>{nameOf(active)}</span><a className="secondary" download={nameOf(active)} href={fileUrl(project.id,active)}><Download size={15}/>{t('Download file')}</a></div>:<div className="empty-editor"><FileCode size={32}/><p>{t('Select a file to begin editing')}</p></div>}</div>
+        <div className="editor-body">{editorTab?isText(active)?<Suspense fallback={null}><EditorPane key={project.id+":"+active} path={active} value={editorTab.content||''} onChange={v=>{edit(active,v);setResources(old=>({...old,[active]:v}))}} theme={theme} fontSize={editorZoom} setFontSize={setEditorZoom} resources={sources} onPdf={(line,column)=>setPdfJump({path:active,line,column,revision,projectId:project.id})} diagnostics={diagnosticsCurrent ? result?.diagnostics : undefined} jump={jump}/></Suspense>:<div className="asset-preview">{isImage(active)&&<img alt={nameOf(active)} src={fileUrl(project.id,active)}/>}<File size={24}/><span>{nameOf(active)}</span><a className="secondary" download={nameOf(active)} href={fileUrl(project.id,active)}><Download size={15}/>{t('Download file')}</a></div>:<div className="empty-editor"><FileCode size={32}/><p>{t('Select a file to begin editing')}</p></div>}</div>
         {logOpen&&<div className="resizer logs-resizer" role="separator" aria-orientation="horizontal" tabIndex={0}
           aria-label={t('Resize problems and logs')} aria-valuemin={80} aria-valuemax={maxHeight} aria-valuenow={height}
           onPointerDown={e=>dragResize(e,'logs')} onKeyDown={e=>{
             if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();resizeLogs(height+(e.key==='ArrowUp'?16:-16))}
           }}/>}
-        <div className="logs"><button className="logs-head" onClick={()=>setLogOpen(!logOpen)} aria-expanded={logOpen}><span>{logOpen?<ChevronDown size={15}/>:<ChevronRight size={15}/>} {t('Problems & logs')}</span><span className="log-count error-count"><AlertCircle size={14}/>{errors}</span><span className="log-count warning-count"><AlertTriangle size={14}/>{warnings}</span></button>
+        <div className="logs"><button className="logs-head" onClick={()=>useWorkspace.setState({logOpen:!logOpen})} aria-expanded={logOpen}><span>{logOpen?<ChevronDown size={15}/>:<ChevronRight size={15}/>} {t('Problems & logs')}</span>{result?.durationMs!==undefined&&<span className="build-stats" title={t('Last build time and cache hits since server start')}>{result.durationMs} {t('ms')} · {t('Cache')} {result.hits}/{result.builds}</span>}<span className="log-count error-count"><AlertCircle size={14}/>{errors}</span><span className="log-count warning-count"><AlertTriangle size={14}/>{warnings}</span></button>
           {logOpen&&<div className="logs-content" style={{height}}><div className="log-tabs"><button className={!rawLog?'active':''} onClick={()=>setRawLog(false)}>{t('Problems')}</button><button className={rawLog?'active':''} onClick={()=>setRawLog(true)}>{t('Output')}</button>{rawLog&&result?.logAvailable&&<a className="log-download" href={base(project.id)+'/log/raw'} download="compilation.log"><Download size={14}/>{t('Download full log')}</a>}</div>
           {rawLog?<>{result?.logTruncated&&<p className="log-note">{t('Showing the end of the log. Download the full log for all output.')}</p>}<pre>{result?.log||t('No compilation output.')}</pre></>:result?.diagnostics.length?result.diagnostics.map((d,i)=><button key={i} className="diagnostic" onClick={()=>{if(d.file)run(open(d.file,d.line))}}>{d.severity==='error'?<AlertCircle size={16} className="error-count"/>:<AlertTriangle size={16} className="warning-count"/>}<span>{d.message}<small>{d.file}{d.line?':'+d.line:''}</small></span></button>):<div className="log-empty">{hasCompiled?<><Check size={15}/> {t('No problems')}</>:t('Compile to check for problems.')}</div>}</div>}
         </div>
@@ -277,7 +291,10 @@ export default function App() {
       <button onClick={()=>{setContext(null);setInput({title:t('Move')+' '+n.name,value:n.path,action:v=>move(n.path,v)})}}>{t('Move to…')}</button>
       {n.type==='file'&&n.path.endsWith('.tex')&&<button onClick={()=>{setContext(null);run(updateProject({mainFile:n.path}))}}>{t('Set as main document')}</button>}
       <button className="danger" onClick={()=>{setContext(null);if(window.confirm(t('Delete')+' '+n.path+'?'))run(remove(n.path))}}>{t('Delete')}</button></>}</>})()}</div>}
-    {modal&&<NewProjectDialog onClose={()=>setModal(false)} theme={theme} fontSize={editorZoom} setFontSize={setEditorZoom}/>}
+    <Suspense fallback={null}>
+      {historyOpen&&project&&editorTab?.content!==undefined&&<HistoryDialog key={project.id+':'+active} id={project.id} path={active} current={editorTab.content} onClose={()=>setHistoryOpen(false)} onRestore={text=>{edit(active,text,true);setResources(old=>({...old,[active]:text}))}}/>}
+      {modal&&<NewProjectDialog onClose={()=>setModal(false)} theme={theme} fontSize={editorZoom} setFontSize={setEditorZoom}/>}
+    </Suspense>
     {input&&<div className="overlay" onClick={()=>setInput(null)}><form className="modal small-modal" onClick={e=>e.stopPropagation()} onSubmit={e=>{e.preventDefault();void submit(()=>input.action(input.value.trim()),()=>setInput(null))}}><div className="modal-head"><h2>{input.title}</h2><button type="button" className="icon-btn" title={t('Close')} onClick={()=>setInput(null)}><X size={20}/></button></div><input autoFocus required value={input.value} onChange={e=>setInput({...input,value:e.target.value})}/><div className="modal-actions"><button type="button" className="secondary" onClick={()=>setInput(null)}>{t('Cancel')}</button><button className="primary" disabled={busy||!input.value.trim()}>{t('Save')}</button></div></form></div>}
     {error&&<div className="toast"><AlertCircle size={18}/><span>{t(error)}</span><button className="icon-btn" title={t('Dismiss error')} onClick={()=>useWorkspace.setState({error:''})}><X size={16}/></button></div>}
   </div></LanguageContext.Provider>;

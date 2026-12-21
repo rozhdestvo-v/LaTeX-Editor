@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { check, create, HttpError, listProjects, listTemplates, project, resolveEntry, root, saveTemplate, tree, unused, update } from './projects.js'
 import { clear, compile, forwardSearch, idle, inverseSearch, log, pdf, rawLog } from './compile.js'
 import { importProject, downloadArchive } from './archive.js'
+import { history, moveHistory, removeHistory, restore, snapshot } from './history.js'
 
 const app = express()
 app.disable('x-powered-by')
@@ -36,6 +37,7 @@ app.put(route + '/file', async (req, res) => {
     else await pipeline(req, output)
     const file = target()
     fs.mkdirSync(path.dirname(file), {recursive: true})
+    snapshot(file, temp)
     fs.renameSync(temp, file)
   } finally {
     fs.rmSync(temp, {force: true})
@@ -74,6 +76,12 @@ function folder(id: string | string[]) {
 }
 
 app.get(route + '/tree', (req, res) => res.json(tree(folder(req.params.id))))
+app.get(route + '/history', (req, res) => {
+  res.json(history(resolveEntry(folder(req.params.id), req.query.path), req.query.version))
+})
+app.post(route + '/history', (req, res) => {
+  res.json(restore(resolveEntry(folder(req.params.id), req.query.path), req.body?.version, req.body?.token))
+})
 app.get(route + '/file', (req, res) => {
   const file = resolveEntry(folder(req.params.id), req.query.path)
   check(fs.statSync(file).isFile())
@@ -94,18 +102,26 @@ app.patch(route + '/entry', (req, res) => {
   unused(dest)
   const {path: old, newPath} = req.body
   const affectsMain = p.mainFile === old || p.mainFile.startsWith(old + '/')
+  const isFile = fs.statSync(source).isFile()
   fs.renameSync(source, dest)
+  if (isFile) {
+    try { moveHistory(source, dest) }
+    catch (error) { fs.renameSync(dest, source); throw error }
+  }
   if (affectsMain) {
     try { update(p, {mainFile: newPath + p.mainFile.slice(old.length)}) }
     catch (error) {
       fs.renameSync(dest, source)
+      if (isFile) moveHistory(dest, source)
       throw error
     }
   }
   res.sendStatus(204)
 })
 app.delete(route + '/entry', (req, res) => {
-  fs.rmSync(resolveEntry(folder(req.params.id), req.query.path), {recursive: true})
+  const file = resolveEntry(folder(req.params.id), req.query.path)
+  if (fs.statSync(file).isFile()) removeHistory(file)
+  fs.rmSync(file, {recursive: true})
   res.sendStatus(204)
 })
 app.post(route + '/compile', async (req, res) => res.json(await compile(project(req.params.id), req.query.force === '1')))

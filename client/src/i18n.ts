@@ -7,6 +7,14 @@ export const initialLanguage = (): Language => {
 }
 export const LanguageContext = createContext<Language>('en')
 export const ru: Record<string, string> = {
+  'Auto compile delay': 'Задержка автокомпиляции',
+  'Version history': 'История версий', 'Current file': 'Текущий файл', 'Restore version': 'Восстановить версию',
+  'Restore this version? The current file will be saved in history.': 'Восстановить версию? Текущий файл сохранится в истории.',
+  'Compare with': 'Сравнить с', 'No previous versions': 'Нет предыдущих версий',
+  'Last 30 saves · UTF-8 files up to 2 MB': 'Последние 30 сохранений · Файлы UTF-8 до 2 МБ',
+  'Open log': 'Открывать журнал', 'On failure': 'При ошибке', 'On failure or warnings': 'При ошибке или предупреждениях', 'Manually': 'Вручную',
+  'Last build time and cache hits since server start': 'Время последней сборки и попадания в кеш с запуска сервера',
+  'Cache': 'Кеш', 'ms': 'мс', 'File changed. Reopen history.': 'Файл изменился. Откройте историю заново.',
   'Import from Overleaf (ZIP)': 'Импорт из Overleaf (ZIP)', 'Export to folder…': 'Экспорт в папку…',
   'Download project (ZIP)': 'Скачать проект (ZIP)', 'Resize problems and logs': 'Изменить высоту панели проблем и журналов',
   'Exporting…': 'Экспорт…', 'Saved to folder': 'Сохранено в папку',
@@ -71,6 +79,7 @@ const enErrors: Record<string, string> = {
   'Неизвестный шаблон': 'Unknown template', 'Главный файл не найден': 'Main file not found', 'Запрос с другого сайта запрещён': 'Cross-site request denied',
   'Некорректный шаблон': 'Invalid template', 'Некорректное название шаблона': 'Invalid template name',
   'Некорректное описание шаблона': 'Invalid template description',
+  'Файл изменился. Откройте историю заново.': 'File changed. Reopen history.',
   'Маршрут не найден': 'Route not found', 'Файл не найден': 'File not found', 'Файл слишком большой': 'File is too large',
   'Неизвестная кодировка файла': 'Unsupported file encoding',
   'Не удалось выполнить операцию': 'Unable to complete operation', 'Сборка уже выполняется': 'Compilation is already running',

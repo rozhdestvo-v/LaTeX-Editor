@@ -10,7 +10,7 @@ import { engineArgs, HttpError, root, tree, resolveEntry, type Project } from '.
 import { detectEngine } from './engine.js'
 
 type Diagnostic = {severity: 'error'|'warning', message: string, file?: string, line?: number}
-type Result = {engine: Project['engine'], success: boolean, cacheHit: boolean, diagnostics: Diagnostic[], log: string, logAvailable: boolean, logTruncated: boolean, pdfAvailable: boolean}
+type Result = {engine: Project['engine'], success: boolean, cacheHit: boolean, diagnostics: Diagnostic[], log: string, logAvailable: boolean, logTruncated: boolean, pdfAvailable: boolean, durationMs: number, builds: number, hits: number}
 
 function parser(main: string) {
   const result: Diagnostic[] = []
@@ -309,6 +309,14 @@ function run(project: Project, cwd: string, out: string, fd: number) {
 }
 
 export async function compile(project: Project, force = false): Promise<Result> {
+  const start = performance.now()
+  function record(result: Omit<Result, 'durationMs' | 'builds' | 'hits'>) {
+    const previous = logs.get(project.id)
+    const measured = {...result, durationMs: Math.round(performance.now() - start),
+      builds: (previous?.builds ?? 0) + 1, hits: (previous?.hits ?? 0) + Number(result.cacheHit)}
+    logs.set(project.id, measured)
+    return measured
+  }
   const {id, mainFile} = project
   idle(id)
   if (force) discard(id)
@@ -329,7 +337,7 @@ export async function compile(project: Project, force = false): Promise<Result> 
       const build = await prepare(project, base)
       if (!build) {
         reusable = true
-        return {...logs.get(id)!, cacheHit: true}
+        return record({...logs.get(id)!, cacheHit: true})
       }
       temp = build.temp
       engine = build.engine
@@ -385,9 +393,8 @@ export async function compile(project: Project, force = false): Promise<Result> 
     }
     const result = {engine, success, cacheHit: false, ...preview(pending), logAvailable: true, diagnostics: items, pdfAvailable: fs.existsSync(pdf(id))}
     fs.renameSync(pending, rawLog(id))
-    logs.set(id, result)
     reusable = success
-    return result
+    return record(result)
   } finally {
     running.delete(id)
     fs.rmSync(pending, {force: true})

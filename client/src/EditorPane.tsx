@@ -31,7 +31,7 @@ type Props = {
 const commands = [
   'documentclass', 'usepackage', 'title', 'author', 'date', 'maketitle', 'tableofcontents',
   'section', 'subsection', 'subsubsection', 'paragraph', 'textbf', 'textit', 'emph', 'underline',
-  'texttt', 'footnote', 'label', 'ref', 'eqref', 'cite', 'citep', 'citet', 'autocite', 'parencite', 'textcite', 'bibliography', 'addbibresource', 'printbibliography',
+  'texttt', 'footnote', 'label', 'ref', 'eqref', 'pageref', 'autoref', 'cref', 'Cref', 'nameref', 'nocite', 'cite', 'citep', 'citet', 'autocite', 'parencite', 'textcite', 'bibliography', 'addbibresource', 'printbibliography',
   'bibliographystyle', 'includegraphics', 'input', 'include', 'caption', 'centering',
   'item', 'frac', 'sqrt', 'sum', 'int', 'lim', 'left', 'right', 'mathbb', 'mathrm', 'operatorname',
   'alpha', 'beta', 'gamma', 'delta', 'epsilon', 'theta', 'lambda', 'mu', 'pi', 'rho', 'sigma',
@@ -67,12 +67,21 @@ function options(values: string[], type: string): Completion[] {
   return [...new Set(values)].sort().map(label => ({ label, type }))
 }
 
-function completionSource(resources: Resource[], context: CompletionContext) {
-  const argument = context.matchBefore(/\\(?:begin|end|usepackage|ref|eqref|pageref|autoref|cite\w*|autocite|parencite|textcite|includegraphics|input|include|addbibresource)(?:\[[^\]]*\])?\{[^{}\n]*/)
+export function completionSource(resources: Resource[], context: CompletionContext, path: string) {
+  if (/\.bib$/i.test(path)) {
+    const entry = context.matchBefore(/@[a-zA-Z]*/)
+    if (entry) return {from: entry.from, options: ['article','book','inbook','incollection','inproceedings','misc','online','phdthesis','techreport'].map(type =>
+      snippetCompletion('@'+type+'{${key},\n  author = {${author}},\n  title = {${title}},\n  year = {${year}}\n}', {label:'@'+type, type:'class'}))}
+    const field = context.matchBefore(/(?:^|,)\s*[a-zA-Z]*/)
+    if (!field || (!context.explicit && !field.text.trim())) return null
+    return {from:context.pos - /[a-zA-Z]*$/.exec(field.text)![0].length,
+      options:['author','title','year','date','journal','booktitle','publisher','volume','number','pages','editor','doi','url','isbn','note'].map(label =>
+        snippetCompletion(label+' = {${value}},', {label,type:'property'}))}
+  }
+  const argument = context.matchBefore(/\\(?:begin|end|usepackage|ref|eqref|pageref|autoref|[cC]ref|nameref|cite\w*|autocite|parencite|textcite|nocite|footcite|includegraphics|input|include|addbibresource|bibliography)\*?(?:\[[^\]]*\]){0,2}\{[^{}\n]*/)
   if (argument) {
     const prefix = argument.text.slice(0, argument.text.indexOf('{'))
     const typed = argument.text.slice(prefix.length + 1)
-    const sources = [...resources.map(resource => resource.content ?? ''), context.state.doc.toString()]
     const from = argument.to - typed.length
     if (prefix === '\\begin') {
       return {
@@ -92,14 +101,27 @@ function completionSource(resources: Resource[], context: CompletionContext) {
       const local = resources.filter(resource => resource.path.endsWith('.sty')).map(resource => resource.path.slice(0, -4))
       return { from: from + typed.lastIndexOf(',') + 1, options: options([...packages, ...local], 'module') }
     }
-    if (/^\\(?:ref|eqref|pageref|autoref)/.test(prefix)) {
-      return { from, options: options(sources.flatMap(source => [...source.matchAll(/\\label\{([^}]+)\}/g)].map(match => match[1])), 'constant') }
-    }
-    if (/^\\(?:cite|autocite|parencite|textcite)/.test(prefix)) {
-      return {
-        from: from + typed.lastIndexOf(',') + 1,
-        options: options(sources.flatMap(source => [...source.matchAll(/@\w+\s*[{(]\s*([^,\s]+)\s*,|\\bibitem(?:\[[^\]]*\])?\{([^}]+)\}/g)].map(match => match[1] ?? match[2])), 'constant'),
+    const reference = /^\\(?:ref|eqref|pageref|autoref|[cC]ref|nameref)/.test(prefix)
+    if (reference || /cite/i.test(prefix)) {
+      const used = typed.split(',').slice(0,-1).map(key=>key.trim())
+      const keys = new Map<string,Completion>()
+      for (const resource of [...resources.filter(item=>item.path!==path),{path,content:context.state.doc.toString()}]) {
+        if (!resource.content || !/\.(tex|ltx|latex|sty|cls|bib)$/i.test(resource.path)) continue
+        const bib = /\.bib$/i.test(resource.path)
+        if (reference && bib) continue
+        const pattern = reference ? /\\label\s*\{([^}]+)\}/g : bib
+          ? /@(?!comment\b|string\b|preamble\b)[a-z]+\s*[{(]\s*([^,\s]+)\s*,/gi
+          : /\\bibitem(?:\[[^\]]*\])?\s*\{([^}]+)\}/g
+        for (const match of maskLatex(resource.content).matchAll(pattern)) {
+          const label = match[1].trim()
+          if (label && !used.includes(label)) keys.set(label,{label,type:'constant',detail:resource.path})
+        }
       }
+      return {from:argument.to-typed.split(',').pop()!.trimStart().length, options:[...keys.values()],validFor:/^[^,{}\s]*$/}
+    }
+    if (prefix.startsWith('\\bibliography')) {
+      const files = resources.filter(r=>/\.bib$/i.test(r.path)).map(r=>r.path.slice(0,-4))
+      return {from:argument.to-typed.split(',').pop()!.trimStart().length,options:options(files,'file')}
     }
     const images = prefix.startsWith('\\includegraphics')
     const extension = images ? /\.(pdf|png|jpe?g|eps|svg)$/i : prefix.startsWith('\\addbibresource') ? /\.bib$/i : /\.tex$/i
@@ -160,7 +182,7 @@ export default function EditorPane({ path, value, onChange, theme, resources, di
           path.toLowerCase().endsWith('.bib') ? bibtex : StreamLanguage.define(stex),
           themeConfig.current.of(theme === 'dark' ? oneDark : lightTheme),
           Prec.highest(closeEnvironment),
-          autocompletion({ override: [context => completionSource(callbacks.current.resources, context)] }),
+          autocompletion({ override: [context => completionSource(callbacks.current.resources, context, path)] }),
           EditorView.lineWrapping,
           EditorView.domEventHandlers({
             dblclick(event, editor) {
