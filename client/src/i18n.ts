@@ -7,6 +7,11 @@ export const initialLanguage = (): Language => {
 }
 export const LanguageContext = createContext<Language>('en')
 export const ru: Record<string, string> = {
+  'Update':'Обновить', 'New version':'Новая версия', 'Up to date':'Установлена актуальная версия',
+  'Checking for updates…':'Проверка обновлений…', 'Downloading…':'Загрузка…', 'Unpacking…':'Распаковка…',
+  'Installing dependencies…':'Установка зависимостей…', 'Building editor…':'Сборка редактора…',
+  'Restarting…':'Перезапуск…', 'Update failed':'Не удалось обновить редактор',
+  'Unable to check for updates':'Не удалось проверить обновления',
   'Auto compile delay': 'Задержка автокомпиляции',
   'Version history': 'История версий', 'Current file': 'Текущий файл', 'Restore version': 'Восстановить версию',
   'Restore this version? The current file will be saved in history.': 'Восстановить версию? Текущий файл сохранится в истории.',

@@ -484,3 +484,81 @@ test('file history follows moves, protects current edits and allows undoing a re
   await write('clean','doc.tex')
   assert.equal((await history('doc.tex')).versions.length,0)
 })
+
+test('updates compare stable versions numerically and restrict installation to the local supervisor', async t => {
+  const {newer, version} = await import('../dist/release.js')
+  assert.ok(newer('0.10.0','0.9.9'))
+  for (const tag of ['0.2.0','0.1.9','0.3.0-beta','../0.3.0','0.03.1']) assert.ok(!newer(tag,'0.2.0'))
+  const local = globalThis.fetch
+  const url = new URL('/api/update',base)
+  t.mock.method(globalThis,'fetch',async remote => {
+    assert.equal(remote,'https://api.github.com/repos/rozhdestvo-v/LaTeX-Editor/releases/latest')
+    return Response.json({tag_name:'v99.1.0',draft:false,prerelease:false})
+  })
+  const info = await (await local(url)).json()
+  assert.equal(info.version,version)
+  assert.equal(info.latest,'99.1.0')
+  assert.equal(info.available,true)
+  assert.equal(info.enabled,false)
+  for (const origin of ['https://other.invalid',undefined,url.origin]) {
+    const headers = origin ? {origin} : {}
+    assert.equal((await local(url,{method:'POST',headers})).status,403)
+  }
+  assert.equal((await local(url,{method:'POST',headers:{origin:url.origin,'X-Editor-Update':'1'}})).status,409)
+})
+
+test('release archives only install application directories and reject symlinks', async () => {
+  const {extract} = await import('../dist/archive.js')
+  const zip = path.join(dir,'release.zip')
+  const staged = path.join(dir,'release')
+  fs.writeFileSync(zip,await sourceZip([['repo-1/server/VERSION','1.0.0'],['repo-1/client/src/a.ts',''],['repo-1/projects/a.tex',''],['repo-1/.gitignore','']]))
+  await extract(zip,staged,true)
+  assert.deepEqual(fs.readdirSync(staged).sort(),['client','server'])
+  assert.equal(fs.readFileSync(path.join(staged,'server/VERSION'),'utf8'),'1.0.0')
+  fs.writeFileSync(zip,await sourceZip([['repo-1/client/link','../../projects',{mode:0o120777}]]))
+  await assert.rejects(extract(zip,staged,true))
+})
+
+test('supervisor activates only a ready release, persists it and rolls back a failed restart', async () => {
+  const {spawn} = await import('node:child_process')
+  const base = fs.mkdtempSync(path.join(dir,'studio-'))
+  const releases = path.join(base,'releases')
+  const marker = path.join(releases,'active')
+  const log = path.join(base,'log')
+  function worker(root,version,action) {
+    fs.mkdirSync(path.join(root,'server/dist'),{recursive:true})
+    fs.writeFileSync(path.join(root,'server/VERSION'),version)
+    fs.writeFileSync(path.join(root,'server/dist/index.js'),`
+      import fs from 'node:fs'
+      fs.appendFileSync(process.env.TEST_LOG, '${version} ' + process.env.UPDATE_FAILED + '\\n')
+      process.once('message', () => process.exit())
+      ${action}
+      setTimeout(() => process.exit(),500)
+    `)
+  }
+  fs.writeFileSync(path.join(base,'package.json'),'{"type":"module"}')
+  worker(base,'1.0.0',`
+    process.send({ready:'1.0.0'})
+    if (process.env.UPDATE_FAILED !== '1') process.send({activate:'2.0.0'})
+  `)
+  for (const file of ['supervisor.js','release.js']) {
+    fs.copyFileSync(new URL('../dist/'+file,import.meta.url),path.join(base,'server/dist',file))
+  }
+  async function run() {
+    fs.writeFileSync(log,'')
+    const proc = spawn(process.execPath,['server/dist/supervisor.js'],{
+      cwd:base,env:{...process.env,TEST_LOG:log},timeout:5000,stdio:'inherit'
+    })
+    await once(proc,'exit')
+    return fs.readFileSync(log,'utf8').trim().split('\n')
+  }
+  worker(path.join(releases,'2.0.0'),'2.0.0','process.exit(1)')
+  assert.deepEqual(await run(),['1.0.0 0','2.0.0 0','1.0.0 1'])
+  assert.ok(!fs.existsSync(marker))
+  worker(path.join(releases,'2.0.0'),'2.0.0',"process.send({ready:'2.0.0'})")
+  assert.deepEqual(await run(),['1.0.0 0','2.0.0 0'])
+  assert.equal(fs.readFileSync(marker,'utf8'),'2.0.0')
+  assert.deepEqual(await run(),['2.0.0 0'])
+  worker(base,'3.0.0',"process.send({ready:'3.0.0'})")
+  assert.deepEqual(await run(),['3.0.0 0'])
+})

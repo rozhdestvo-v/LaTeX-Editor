@@ -1,3 +1,5 @@
+import { updates } from './updates.js'
+import { version } from './release.js'
 import express, { type ErrorRequestHandler } from 'express'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -21,6 +23,7 @@ app.use('/api', (req, res, next) => {
   next()
 })
 
+app.use('/api/update', updates)
 const route = '/api/projects/:id'
 app.put(route + '/file', async (req, res) => {
   const target = () => resolveEntry(folder(req.params.id), req.query.path)
@@ -168,4 +171,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const port = Number(process.env.PORT) || 3000
   const server = app.listen(port, process.env.HOST || '127.0.0.1', () => console.log('LaTeX Editor, порт ' + port))
   server.requestTimeout = 0
+  if (process.send) {
+    server.on('listening', () => process.send!({ready:version}))
+    process.on('message', message => {
+      if (message === 'shutdown') server.close(() => process.exit(0))
+    })
+  }
 }

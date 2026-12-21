@@ -1,3 +1,4 @@
+import UpdateStatus from './UpdateStatus';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent } from 'react';
 import { History, AlertCircle, AlertTriangle, BookOpen, Check, ChevronDown, ChevronRight, ChevronsUpDown, CircleDot, Download, Ellipsis, File, FileCode, FilePlus2, Folder, FolderOpen, FolderPlus, Image, Layers, Moon, PanelLeftClose, PanelLeftOpen, Plus, Play, Search, Settings2, Sun, Upload, X } from 'lucide-react';
 import { LanguageContext, initialLanguage, translate, type Language } from './i18n';
@@ -277,7 +278,7 @@ export default function App() {
         <select className="engine-select" aria-label={t('Compiler')} title={t('Compiler')} value={automaticEngine ? 'auto' : project.engine} disabled={compiling} onChange={e=>run(updateProject(e.target.value==='auto'?{autoEngine:true}:{engine:e.target.value as Project['engine'],autoEngine:false}))}><option value="auto">{t('Auto')}</option>{Object.entries(engineNames).map(([engine,label])=><option key={engine} value={engine}>{label}</option>)}</select>
       </div>}/></section>
     </div>:<div className="welcome"><div className="brand-icon big"><BookOpen size={32}/></div><h1>{t('Your LaTeX workspace')}</h1><p>{t('Create a project and start writing.')}</p><button className="primary" onClick={()=>{setModal(true)}}><Plus size={17}/>{t('New project')}</button>{importButton}</div>}
-    <footer><span><span className="status-dot"/> {t('Local workspace')}</span><span>{compiling?t('Compiling…'):hasCompiled?result?.success?t(result.cacheHit?'Compilation successful (cached)':'Compilation successful'):t('Compilation failed'):t('Ready')}{engineLabel&&' · '+engineLabel}{lastCompiler&&' · '+lastCompiler}</span></footer>
+    <footer><span><span className="status-dot"/> {t('Local workspace')} <UpdateStatus/></span><span>{compiling?t('Compiling…'):hasCompiled?result?.success?t(result.cacheHit?'Compilation successful (cached)':'Compilation successful'):t('Compilation failed'):t('Ready')}{engineLabel&&' · '+engineLabel}{lastCompiler&&' · '+lastCompiler}</span></footer>
     <input type="file" accept=".zip,application/zip" hidden ref={zipInput} onChange={e=>{
       const file=e.target.files?.[0];
       e.target.value='';

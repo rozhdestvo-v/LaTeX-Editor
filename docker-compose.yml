@@ -6,6 +6,7 @@ services:
       - "127.0.0.1:3000:3000"
     volumes:
       - ./projects:/app/projects
+      - releases:/app/releases
       - ./.fonts:/usr/local/share/fonts/windows:ro
     environment:
       COMPILE_TIMEOUT_MS: ${COMPILE_TIMEOUT_MS:-600000}
@@ -21,3 +22,6 @@ services:
       timeout: 5s
       retries: 3
       start_period: 15s
+
+volumes:
+  releases:

@@ -11,7 +11,7 @@ import { check, HttpError, projectFolder, publishImport, resolveEntry, root, tre
 const invalid = 'Некорректный ZIP-архив'
 const limit = 'Превышен лимит ZIP-архива'
 
-async function extract(file: string, staged: string) {
+export async function extract(file: string, staged: string, release = false) {
   const zip = await openPromise(file, {strictFileNames:true, autoClose:false})
   const paths = new Map<string,string>()
   const entries = new Set<string>()
@@ -20,7 +20,13 @@ async function extract(file: string, staged: string) {
     check(zip.entryCount <= 10_000, limit)
     for await (const entry of zip.eachEntry()) {
       const directory = entry.fileName.endsWith('/')
-      const relative = directory ? entry.fileName.slice(0,-1) : entry.fileName
+      let relative = directory ? entry.fileName.slice(0,-1) : entry.fileName
+      if (release) {
+        // GitHub wraps the repository in one directory. Never install user projects.
+        const match = /^[^/]+\/((?:client|server)\/.+)$/.exec(relative)
+        if (!match) continue
+        relative = match[1]
+      }
       validate(relative)
       const kind = (entry.externalFileAttributes >>> 16) & 0xf000
       check(!entry.isEncrypted() && (!kind || kind === (directory ? 0x4000 : 0x8000)), invalid)
@@ -42,7 +48,7 @@ async function extract(file: string, staged: string) {
         continue
       }
       total += entry.uncompressedSize
-      check(total <= 1024 ** 3, limit)
+      check(total <= (release ? 128 * 1024 ** 2 : 1024 ** 3), limit)
       fs.mkdirSync(path.dirname(target), {recursive:true})
       let checksum = 0, header = ''
       const tex = /\.tex$/i.test(relative)
@@ -60,7 +66,7 @@ async function extract(file: string, staged: string) {
         if (rank > score) { main = relative; score = rank }
       }
     }
-    check(main, 'Главный файл не найден')
+    if (!release) check(main, 'Главный файл не найден')
     return main
   } finally { zip.close() }
 }
