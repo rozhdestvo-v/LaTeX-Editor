@@ -8,3 +8,5 @@ dist/
 projects/*
 !projects/.gitkeep
 graphify-out/
+.installer-venv/
+__pycache__/

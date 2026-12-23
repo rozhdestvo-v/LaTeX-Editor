@@ -10,3 +10,5 @@ benchmarks
 .env
 .npm-cache
 *.log
+.installer-venv/
+installer/

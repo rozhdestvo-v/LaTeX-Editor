@@ -39,6 +39,8 @@ COPY --from=build /app/client/dist/ ./client/dist/
 COPY --from=build /app/server/ ./server/
 COPY scripts/TimesNewRoman.fontspec /usr/share/texlive/texmf-dist/tex/latex/fontspec/
 RUN mktexlsr /usr/share/texlive/texmf-dist
+ARG EDITOR_UID=1000
+RUN if [ "$EDITOR_UID" != 1000 ]; then usermod -u "$EDITOR_UID" node; fi
 RUN mkdir -p /app/projects /app/releases && chown node:node /app/projects /app/releases
 USER node
 EXPOSE 3000
