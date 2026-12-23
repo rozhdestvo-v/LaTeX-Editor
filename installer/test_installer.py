@@ -87,7 +87,7 @@ class Editor(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        base = Path(temp.name)
+        base = Path(temp.name).resolve()
         self.root = base / "app"
         self.source = base / "setup"
         self.source.write_bytes(b"exe")
