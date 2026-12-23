@@ -18,7 +18,7 @@ jobs:
         include:
           - os: windows-latest
             asset: LaTeXStudio-Windows-x64.exe
-          - os: macos-15
+          - os: macos-26
             asset: LaTeXStudio-macOS-arm64.zip
           - os: macos-15-intel
             asset: LaTeXStudio-macOS-x64.zip
